@@ -3,6 +3,9 @@ packages:
   - packages/*
 allowBuilds:
   esbuild: true
+  better-sqlite3: false
+  bufferutil: false
+  cbor-extract: false
 minimumReleaseAgeExclude:
   - '@playwright/test@1.65.2'
   - playwright-core@1.65.2
