@@ -1,0 +1,60 @@
+# Credential-free local stack; production must use the explicit override.
+name: bindu
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: api
+    environment:
+      BINDU_PUBLIC_ORIGIN: "http://localhost:${BINDU_HTTP_PORT:-3000}"
+      BINDU_AUTH_MODE: fixture
+      BINDU_MODEL_PROVIDER: fixture
+      BINDU_BROWSER_PROVIDER: local
+      BINDU_TOOL_PROVIDER: fixture
+      BINDU_API_PORT: "3001"
+      RIVETKIT_STORAGE_PATH: /var/lib/bindu/rivet
+    volumes:
+      - api-data:/var/lib/bindu
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      target: web
+    environment:
+      BINDU_PUBLIC_ORIGIN: "http://localhost:${BINDU_HTTP_PORT:-3000}"
+      BINDU_AUTH_MODE: fixture
+      BINDU_API_ORIGIN: http://api:3001
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  caddy:
+    image: caddy:2.10.2-alpine
+    environment:
+      BINDU_HOST: http://localhost
+    ports:
+      - "127.0.0.1:${BINDU_HTTP_PORT:-3000}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  api-data:
+  caddy-data:
+  caddy-config:

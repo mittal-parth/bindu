@@ -1,0 +1,66 @@
+/** Validate service configuration without printing credential values. */
+export function validateEnv(env, service) {
+  const problems = [];
+  const read = (key) => env[key]?.trim();
+  const require = (...keys) => {
+    for (const key of keys) if (!read(key)) problems.push(`${key} is required`);
+  };
+  const choice = (key, ...allowed) => {
+    if (!allowed.includes(read(key))) problems.push(`${key} must be one of: ${allowed.join(", ")}`);
+  };
+  const url = (key, httpsOnly = false) => {
+    try {
+      const parsed = new URL(read(key));
+      if (!["http:", "https:"].includes(parsed.protocol) ||
+          (httpsOnly && parsed.protocol !== "https:") ||
+          parsed.username || parsed.password || parsed.search || parsed.hash ||
+          parsed.pathname !== "/") throw new Error();
+      return parsed;
+    } catch {
+      problems.push(`${key} must be an HTTP${httpsOnly ? "S" : "(S)"} origin without credentials`);
+    }
+  };
+
+  if (service !== "api" && service !== "web") return ["Service must be api or web"];
+  choice("BINDU_AUTH_MODE", "fixture", "development", "oauth");
+  const fixture = read("BINDU_AUTH_MODE") === "fixture";
+  const oauth = read("BINDU_AUTH_MODE") === "oauth";
+  const origin = url("BINDU_PUBLIC_ORIGIN", oauth);
+  if (fixture && origin && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)) {
+    problems.push("Fixture authentication must use a loopback origin");
+  }
+  if (!fixture) {
+    url("NEXT_PUBLIC_SUPABASE_URL", oauth);
+    require("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  }
+  if (service === "web") {
+    url("BINDU_API_ORIGIN");
+  } else {
+    choice("BINDU_MODEL_PROVIDER", "fixture", "sarvam");
+    choice("BINDU_BROWSER_PROVIDER", "local", "agentcore");
+    choice("BINDU_TOOL_PROVIDER", "fixture", "composio");
+    if (read("BINDU_MODEL_PROVIDER") === "sarvam") require("SARVAM_API_KEY");
+    if (read("BINDU_TOOL_PROVIDER") === "composio") require("COMPOSIO_API_KEY");
+    if (read("BINDU_BROWSER_PROVIDER") === "agentcore") {
+      require("AWS_REGION", "BINDU_AGENTCORE_BROWSER_IDENTIFIER", "BINDU_ARTIFACTS_BUCKET", "BINDU_ARTIFACTS_PREFIX");
+    }
+    if (oauth && (read("BINDU_MODEL_PROVIDER") !== "sarvam" ||
+      read("BINDU_BROWSER_PROVIDER") !== "agentcore" ||
+      read("BINDU_TOOL_PROVIDER") !== "composio")) {
+      problems.push("Production OAuth requires live model, browser, and tool providers");
+    }
+    if (oauth || read("RIVET_ENDPOINT") || read("RIVET_TOKEN")) {
+      url("RIVET_ENDPOINT");
+      require("RIVET_TOKEN");
+    }
+  }
+  return problems;
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  const problems = validateEnv(process.env, process.argv[2]);
+  if (problems.length) {
+    console.error(problems.join("\n"));
+    process.exitCode = 1;
+  }
+}
