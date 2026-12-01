@@ -4,10 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --parallel --filter @bindu/api --filter @bindu/web dev",
-    "chat": "tsx --env-file-if-exists=.env src/chat.ts",
     "test": "pnpm run test:prototype && pnpm -r --if-present test && node --test deploy/validate-env.test.mjs",
     "check-types": "tsc --noEmit",
-    "dev:prototype": "tsx src/server.ts",
     "test:prototype": "tsx --test src/*.test.ts",
     "typecheck": "pnpm run check-types && pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
@@ -16,19 +14,10 @@
     "test:browser": "pnpm -r --if-present test:browser",
     "dev:fixture": "BINDU_PUBLIC_ORIGIN=http://localhost:3000 BINDU_AUTH_MODE=fixture BINDU_MODEL_PROVIDER=fixture BINDU_BROWSER_PROVIDER=local BINDU_TOOL_PROVIDER=fixture pnpm dev"
   },
-  "dependencies": {
-    "@agentos-software/browserbase": "^0.3.3",
-    "@agentos-software/common": "^0.2.22",
-    "@agentos-software/curl": "^0.3.3",
-    "@agentos-software/git": "^0.3.3",
-    "@agentos-software/jq": "^0.3.3",
-    "@agentos-software/pi": "0.2.7",
-    "@rivet-dev/agentos": "0.2.22"
-  },
   "devDependencies": {
-    "@types/node": "^22.19.15",
-    "tsx": "^4.20.6",
-    "typescript": "^5.9.2"
+    "@types/node": "24.10.1",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
   },
   "packageManager": "pnpm@11.25.0",
   "engines": {
