@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- Private blob and inline replay images must never be sent to an image optimizer. */
 /** Owner-only browser views and artifacts are fetched with a bearer token, not public URLs. */
 import { useEffect, useState } from "react";
 import { Camera, Monitor, XIcon } from "lucide-react";

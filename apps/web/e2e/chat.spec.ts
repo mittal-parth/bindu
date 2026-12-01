@@ -1,5 +1,14 @@
 /** Ported product assertions from Companion's chat tests to the durable Bindu API. */
 import { expect, test, type Page } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+async function capture(page: Page, name: string) {
+  const directory = process.env.BINDU_SCREENSHOT_DIR;
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, name), animations: "disabled" });
+}
 
 async function signIn(page: Page, user = "Alice") {
   await page.goto("/");
@@ -39,6 +48,7 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   await send(page, "Hello from the fixture");
   await expect(page.getByTestId("assistant-reply")).toHaveText("Fixture reply: Hello from the fixture");
   expect(resumed).toBe(true);
+  await capture(page, "streamed-chat.png");
   await page.unroute("**/api/bindu/bots/*/runs/*/events?cursor=*");
   await page.reload();
   await expect(page.getByTestId("assistant-reply")).toHaveText("Fixture reply: Hello from the fixture");
@@ -68,6 +78,7 @@ test("schedule panel, approvals and browser artifacts", async ({ page, request }
   await expect(panel.getByRole("switch", { name: "Enable Morning brief" })).not.toBeChecked();
   await panel.getByRole("switch", { name: "Enable Morning brief" }).click();
   await expect(panel.getByRole("switch", { name: "Disable Morning brief" })).toBeChecked();
+  await capture(page, "schedule-panel.png");
   await panel.getByRole("button", { name: "Close schedules" }).click();
   await send(page, "/approve Write a fixture draft");
   const approval = page.getByRole("region", { name: "Approval required" });
@@ -87,6 +98,7 @@ test("schedule panel, approvals and browser artifacts", async ({ page, request }
   await opened.getByRole("button", { name: "Close browser" }).click();
   await opened.getByRole("button", { name: "Open replay" }).click();
   await expect(opened.getByRole("img", { name: "Browser replay frame" })).toBeVisible();
+  await capture(page, "browser-replay.png");
   const denied = await request.get(`http://127.0.0.1:3001/api/bindu/artifacts/${artifact.id}`, { headers: { Authorization: "Bearer fixture-bob" } });
   expect(denied.status()).toBe(404);
   await page.reload();
