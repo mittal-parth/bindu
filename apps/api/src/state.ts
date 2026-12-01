@@ -10,10 +10,13 @@ export type OwnerState = {
   schedules: Schedule[];
   receipts: ScheduleReceipt[];
   nextEventId: number;
+  /** Fixed harness per bot; bases make streamed replay relative to the admitted turn. */
+  botEngines: Record<string,"fixture" | "sarvam">;
+  baseByRun: Record<string,number>;
 };
 
 export const newOwnerState = (): OwnerState => ({
-  bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1,
+  bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1, botEngines: {}, baseByRun: {},
 });
 
 export const terminal = (status: RunStatus) =>

@@ -7,8 +7,13 @@ import { createHandler } from "./http.js";
 import { createProviderRouter } from "@bindu/providers";
 
 /** Start Rivet on the private runtime and expose only the authenticated API. */
-if (process.env.BINDU_MODEL_PROVIDER && process.env.BINDU_MODEL_PROVIDER !== "fixture") {
-  throw new Error("Live model harness is not selected; set BINDU_MODEL_PROVIDER=fixture for local verification");
+if (process.env.BINDU_MODEL_PROVIDER && !["fixture","sarvam"].includes(process.env.BINDU_MODEL_PROVIDER)) {
+  throw new Error("Unsupported model provider");
+}
+if (process.env.BINDU_MODEL_PROVIDER === "sarvam" && !process.env.SARVAM_API_KEY) throw new Error("SARVAM_API_KEY is required");
+if (process.env.BINDU_AUTH_MODE === "fixture" && process.env.BINDU_PUBLIC_ORIGIN) {
+  const origin = new URL(process.env.BINDU_PUBLIC_ORIGIN);
+  if (!["localhost","127.0.0.1","[::1]"].includes(origin.hostname)) throw new Error("Fixture authentication is localhost-only");
 }
 if (process.env.BINDU_AUTH_MODE !== "fixture" && (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)) {
   throw new Error("Supabase authentication configuration missing");

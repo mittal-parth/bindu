@@ -34,6 +34,21 @@ async function register(c: Scheduler, schedule: Schedule) {
   await c.cron.set({ name: schedule.id, expression: schedule.cron, timezone: schedule.timezone, action: "fire", args: [schedule.id] });
 }
 
+/** Recover a crash between native cron registration and persisted schedule state. */
+export async function reconcileSchedules(c: Scheduler) {
+  const expected = new Map(c.state.schedules.filter(schedule=>schedule.enabled).map(schedule=>[schedule.id,schedule]));
+  const native = await c.cron.list();
+  for (const job of native) {
+    const schedule = expected.get(job.name);
+    if (!schedule) await c.cron.delete(job.name);
+    else {
+      if (job.kind!=="cron" || job.expression!==schedule.cron || job.timezone!==schedule.timezone) await register(c,schedule);
+      expected.delete(job.name);
+    }
+  }
+  for (const schedule of expected.values()) await register(c,schedule);
+}
+
 export async function updateSchedule(c: Scheduler, botId: string, id: string, input: Partial<ScheduleInput>) {
   const schedule = c.state.schedules.find((item) => item.botId === botId && item.id === id);
   if (!schedule) return null;

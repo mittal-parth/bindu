@@ -91,3 +91,45 @@ test("schedule command and UI toggle use the same native cron registry", async (
   expect((await request(schedulePath,"PATCH",{enabled:false},"fixture-bob")).status).toBe(404);
   expect((await request(schedulePath,"DELETE")).status).toBe(204);
 });
+
+test.runIf(process.env.BINDU_TEST_NATIVE_CRON === "1")("native cron dispatches unattended and deduplicates in the run journal",async()=>{
+  const bot=await parsed<Bot>(await request("bots","POST",{name:"Unattended"}));
+  const path=`bots/${bot.id}`;
+  const schedule=await parsed<Schedule>(await request(path+"/schedules","POST",{cron:"* * * * *",timezone:"Asia/Kolkata",prompt:"Unattended fixture"}));
+  expect(schedule.nextRunAt).toBeTruthy();
+  // No application/client action until after the authoritative next occurrence.
+  const due=Date.parse(schedule.nextRunAt!);
+  await wait(Math.max(0,due-Date.now())+1_000);
+  let runs:Run[]=[];
+  await expect.poll(async()=>{
+    runs=await parsed<Run[]>(await request(path+"/runs"));
+    return runs.filter(run=>run.status==="completed").length;
+  },{timeout:5_000}).toBe(1);
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({prompt:"Unattended fixture"});
+  expect(await parsed<Schedule[]>(await request(path+"/schedules"))).toMatchObject([{lastRunId:runs[0].id}]);
+  expect((await request(path+`/schedules/${schedule.id}`,"DELETE")).status).toBe(204);
+},75_000);
+
+test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live Pi runtime streams a tiered schedule tool turn",async()=>{
+  expect(process.env.SARVAM_API_KEY).toBeTruthy();
+  process.env.BINDU_MODEL_PROVIDER="sarvam";
+  try {
+    const bot=await parsed<Bot>(await request("bots","POST",{name:"Live gate",instructions:"Use the schedule tool only when explicitly requested."}));
+    const path=`bots/${bot.id}`;
+    const run=await parsed<Run>(await request(path+"/runs","POST",{
+      prompt:"Use the schedule_create tool exactly once to schedule a daily friendly greeting at 09:00 in Asia/Kolkata with prompt \"Say good morning.\" Then say that it is scheduled."
+    }));
+    const all=await events(await request(path+`/runs/${run.id}/events`));
+    expect(all.at(-1)).toMatchObject({type:"status",status:"completed"});
+    expect(all.filter(event=>event.type==="text").length).toBeGreaterThan(0);
+    const schedules=await parsed<Schedule[]>(await request(path+"/schedules"));
+    expect(schedules).toHaveLength(1);
+    expect(schedules[0]).toMatchObject({cron:"0 9 * * *",timezone:"Asia/Kolkata"});
+    await request(path+`/schedules/${schedules[0].id}`,"DELETE");
+    const second=await parsed<Run>(await request(path+"/runs","POST",{prompt:"Which timezone did I request in my previous message? Reply only with its name."}));
+    const next=await events(await request(path+`/runs/${second.id}/events`));
+    expect(next.at(-1)).toMatchObject({type:"status",status:"completed"});
+    expect(next.filter(e=>e.type==="text").map(e=>e.text).join("")).toContain("Asia/Kolkata");
+  } finally {process.env.BINDU_MODEL_PROVIDER="fixture";}
+},120_000);

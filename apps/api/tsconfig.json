@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "../../packages/contracts/src"]
+  "include": ["src", "scripts", "../../packages/contracts/src"]
 }

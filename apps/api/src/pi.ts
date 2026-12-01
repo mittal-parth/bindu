@@ -1,0 +1,126 @@
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { createRegistry, defineExtension, defineTool, Harness, AssistantEntry } from "@earendil-works/pi-durable";
+import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
+import { obj, str } from "@earendil-works/pi-schema";
+import type { RawAccess } from "rivetkit/db";
+import type { Bot, Run } from "@bindu/contracts";
+import { actorSqlite } from "./pi-sqlite.js";
+import { sarvamModels } from "./sarvam.js";
+
+type PiHooks = {
+  db: RawAccess;
+  bot: Bot;
+  run: Run;
+  base?: number;
+  emitted: string;
+  storeBase(base:number): Promise<void>;
+  append(text:string): Promise<void>;
+  cancelled(): boolean;
+  schedule(command:string): Promise<string | undefined>;
+};
+
+type ModelMessage = {role?:string;stopReason?:string;content?:unknown};
+type Projection = {
+  entries: readonly {id:number;model?:readonly ModelMessage[]}[];
+  docs: Record<string, unknown>;
+};
+
+function modelText(message?: ModelMessage) {
+  if (!message || (message.role && message.role !== "assistant") || ["aborted","error"].includes(message.stopReason ?? "")) return "";
+  return Array.isArray(message.content) ? message.content
+    .filter((block): block is {type:"text";text:string}=>Boolean(block && typeof block==="object" && block.type==="text" && typeof block.text==="string"))
+    .map(block=>block.text).join("") : "";
+}
+
+/** Stable prefix projection excludes failed attempts and never emits thinking or tool arguments. */
+export function projectText(view:Projection, base:number) {
+  const committed = view.entries.filter(entry=>entry.id>base)
+    .flatMap(entry=>entry.model??[]).filter(message=>message.role==="assistant").map(modelText).join("");
+  const live = view.docs["pi.live"] as {generation?:{message?:ModelMessage}} | undefined;
+  return committed + modelText(live?.generation?.message);
+}
+
+/** Pi has no shell, arbitrary navigation, filesystem, or external mutation capability.
+ * Explicitly bot-scoped scheduling is available via the same validated command handlers.
+ * Mutating tools intentionally do not replay after an ambiguous interruption.
+ */
+function scheduleTools(hooks: PiHooks) {
+  const registry=createRegistry();
+  const invoke = async (command:string) => {
+    const result=await hooks.schedule(command);
+    return {output:[{type:"text" as const,text: result ?? "Invalid schedule command"}]};
+  };
+  registry.install(defineExtension({name:"bindu-schedules",tools:[
+    defineTool({name:"schedule_list",description:"List this bot's schedules and next due times",parameters:obj({}),replay:"safe",execute:()=>invoke("/schedule list")}),
+    defineTool({name:"schedule_create",description:"Create a recurring text task for this bot. Five-field cron and explicit IANA timezone.",parameters:obj({prompt:str(),cron:str(),timezone:str()}),execute:(args)=>invoke("/schedule create "+JSON.stringify(args))}),
+    defineTool({name:"schedule_update",description:"Update this bot's schedule by ID. changes is JSON with any of cron, timezone, prompt.",parameters:obj({id:str(),changes:str()}),execute:({id,changes})=>invoke("/schedule update "+id+" "+changes)}),
+    defineTool({name:"schedule_pause",description:"Pause a schedule of this bot by ID",parameters:obj({id:str()}),execute:({id})=>invoke("/schedule pause "+id)}),
+    defineTool({name:"schedule_resume",description:"Resume a schedule of this bot by ID",parameters:obj({id:str()}),execute:({id})=>invoke("/schedule resume "+id)}),
+    defineTool({name:"schedule_delete",description:"Delete a schedule of this bot by ID",parameters:obj({id:str()}),execute:({id})=>invoke("/schedule delete "+id)}),
+  ]}));
+  return registry;
+}
+
+export type PiOutcome = "completed" | "failed" | "interrupted" | "cancelled";
+
+/** One Pi Durable conversation per bot, backed by the actor's remote/local SQLite. 
+ * Run ID is the stable submission ID, so recovery resumes an existing turn rather
+ * than submitting duplicate text. Persisted UI chunks are append-only: a divergent
+ * provider retry gets an explicit interrupted outcome instead of corrupting history.
+ */
+export async function runPiTurn(hooks:PiHooks):Promise<PiOutcome> {
+  const storage = await SqliteStorage.open(actorSqlite(hooks.db), {prefix:"b_"+hooks.bot.id.replaceAll("-","")+"_"});
+  const harness = await Harness.open(storage,{models:sarvamModels(),registry:scheduleTools(hooks),onReport:report=>{
+    console.warn("Pi report",report.kind);
+  }},context);
+  try {
+    const root=await harness.root(context,{agent:{model:{provider:"sarvam",modelId:"glm5.3"},instructions:hooks.bot.instructions,maxTurns:6}});
+    let watch=await root.watch(context);
+    let base=hooks.base;
+    if(base===undefined){
+      // A previous cancelled turn may have crashed before the harness observed
+      // cancellation. Reconcile it before admitting a new, unrelated input.
+      const live=watch.value.docs["pi.live"] as {run?:unknown}|undefined;
+      if(live?.run){await watch.stop();await root.abort(context);watch=await root.watch(context);}
+      base=Math.max(0,...watch.value.entries.map(entry=>Number(entry.id)));
+      await hooks.storeBase(base);
+      await root.configure({instructions:hooks.bot.instructions,maxTurns:6},context);
+    }
+    let emitted=hooks.emitted;
+    let divergent=false;
+    const publish=async (view:Projection)=>{
+      if(hooks.cancelled()||divergent)return;
+      const current=projectText(view,base);
+      if(current.startsWith(emitted)){
+        const remainder=current.slice(emitted.length);
+        if(remainder){await hooks.append(remainder);emitted=current;}
+      }else if(!emitted.startsWith(current))divergent=true;
+    };
+    watch.start(async call=>{if(call.kind==="value")await publish(call.value as unknown as Projection);});
+    let abortRequested=false;
+    const cancellation=setInterval(()=>{
+      if(hooks.cancelled()&&!abortRequested){abortRequested=true;void root.abort(context).catch(()=>{});}
+    },100);
+    cancellation.unref();
+    try {
+      const submission=await root.submit({type:"input",content:hooks.run.prompt,requestId:hooks.run.id},context);
+      const settled=await submission.wait(context);
+      await watch.stop();
+      if(hooks.cancelled())return "cancelled";
+      if(settled.status!=="done"||settled.type!=="input"){
+        return settled.status==="unanswered"&&["interrupted","restart_limit","aborted"].includes(settled.reason) ? "interrupted":"failed";
+      }
+      const answer=await root.commit(tx=>tx.entry(AssistantEntry,settled.answer),context);
+      // The final answer is durable and visible in watch.value; when a delayed
+      // notification hasn't reached the watch yet, read the definitive entry.
+      const view=watch.value as unknown as Projection;
+      const finalView=answer&&!view.entries.some(entry=>entry.id===Number(answer.id))?
+        {...view,entries:[...view.entries,{id:Number(answer.id),model:answer.model as readonly ModelMessage[]}],docs:{}}:{...view,docs:{}};
+      await publish(finalView);
+      return divergent || !projectText(finalView,base).startsWith(emitted) ? "interrupted" : "completed";
+    } finally {
+      clearInterval(cancellation);
+      await watch.stop();
+    }
+  } finally {await harness.close(context);}
+}

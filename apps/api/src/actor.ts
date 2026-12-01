@@ -1,20 +1,38 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
+import { db } from "rivetkit/db";
 import type { Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
 import { decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
 
-import { createSchedule, updateSchedule, deleteSchedule, listSchedules, scheduleCommand, scheduleInput } from "./schedules.js";
+import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
+import { runPiTurn } from "./pi.js";
+
+const configuredEngine = () => process.env.BINDU_MODEL_PROVIDER === "sarvam" ? "sarvam" : "fixture";
 type ScheduleInput = z.infer<typeof scheduleInput>;
 
 export const owner = actor({
   state: newOwnerState(),
+  db: db(),
+  vars: { activeBots: {} as Record<string,true> },
+  options: { actionTimeout: 180_000 },
   onWake: async (c) => {
-    // A lost runner is an explicit interrupted turn until a harness proves replay.
-    for (const run of c.state.runs) {
-      if (run.status === "running") setStatus(c.state, run, "interrupted");
+    // Migrate fixture actors created prior to harness selection without changing
+    // the model assigned to an existing conversation.
+    c.state.botEngines ??= {};
+    c.state.baseByRun ??= {};
+    for (const bot of c.state.bots) {
+      c.state.botEngines[bot.id] ??= c.state.runs.some(run=>run.botId===bot.id) ? "fixture" : configuredEngine();
     }
+    for (const run of c.state.runs) {
+      if (run.status !== "running") continue;
+      const replayable = c.state.botEngines[run.botId] === "sarvam" && configuredEngine() === "sarvam" && !run.prompt.startsWith("/schedule ");
+      const status = replayable ? "queued" : "interrupted";
+      setStatus(c.state, run, status);
+      c.log.info({msg:"Run recovered after Actor wake",runId:run.id,status});
+    }
+    await reconcileSchedules(c);
     if (c.state.runs.some((run) => run.status === "queued")) {
       await c.schedule.after(100, "pump");
     }
@@ -24,6 +42,7 @@ export const owner = actor({
     createBot: (c, name: string, instructions: string) => {
       const bot: Bot = { id: randomUUID(), name, instructions, createdAt: new Date().toISOString() };
       c.state.bots.push(bot);
+      c.state.botEngines[bot.id] = configuredEngine();
       return bot;
     },
     updateBot: (c, id: string, input: Partial<Pick<Bot, "name" | "instructions">>) => {
@@ -37,6 +56,7 @@ export const owner = actor({
     createRun: async (c, botId: string, prompt: string) => {
       if (!c.state.bots.some((bot) => bot.id === botId)) return null;
       const run = enqueue(c.state, botId, prompt);
+      c.log.info({msg:"Run admitted",runId:run.id,status:"queued"});
       await c.saveState({ immediate: true });
       await c.schedule.after(10, "pump");
       return run;
@@ -53,6 +73,7 @@ export const owner = actor({
       const run = c.state.runs.find((item) => item.botId === botId && item.id === runId);
       if (!run || terminal(run.status)) return null;
       setStatus(c.state, run, "cancelled");
+      c.log.info({msg:"Run ended",runId:run.id,status:"cancelled"});
       await c.schedule.after(10, "pump");
       return run;
     },
@@ -74,30 +95,64 @@ export const owner = actor({
       if (!c.scheduledFire || c.scheduledFire.name !== id) return null;
       const receipt = dispatchOccurrence(c.state, id, c.scheduledFire.scheduledAt);
       if (receipt) {
+        c.log.info({msg:"Schedule occurrence received",runId:receipt.runId,scheduleId:id});
         await c.saveState({ immediate: true });
         await c.schedule.after(10, "pump");
       }
       return receipt;
     },
     pump: async (c) => {
-      const run = c.state.runs.find((candidate) => candidate.status === "queued" &&
+      const run = c.state.runs.find((candidate) => candidate.status === "queued" && !c.vars.activeBots[candidate.botId] &&
         !c.state.runs.some((other) => other.botId === candidate.botId && ["running", "waiting"].includes(other.status)));
       if (!run) return;
+      c.vars.activeBots[run.botId]=true;
       setStatus(c.state, run, "running");
-      await c.saveState({ immediate: true });
       try {
-        // Explicitly limited deterministic fixture; real harness selection awaits gate.
-        if (process.env.BINDU_MODEL_PROVIDER && process.env.BINDU_MODEL_PROVIDER !== "fixture") {
-          throw new Error("Live harness not selected");
+        await c.saveState({ immediate: true });
+        const engine = c.state.botEngines[run.botId];
+        if (engine !== configuredEngine()) {
+          emit(c.state, run.id, {type:"error",message:"This bot belongs to a different configured harness; create a new bot or restore its harness."});
+          setStatus(c.state, run, "failed");
+          return;
         }
-        if (run.prompt.toLowerCase().startsWith("/approve ")) {
+        const schedule = await scheduleCommand(c, run.botId, run.prompt);
+        if (run.status !== "running") return;
+        if (schedule !== undefined) {
+          emit(c.state, run.id, {type:"text",text:schedule});
+          setStatus(c.state, run, "completed");
+        } else if (engine === "sarvam") {
+          const bot = c.state.bots.find(item => item.id === run.botId)!;
+          const outcome = await runPiTurn({
+            db:c.db, bot:{...bot}, run:{...run},
+            base:c.state.baseByRun[run.id],
+            emitted:c.state.events.filter(event=>event.runId===run.id&&event.type==="text").map(event=>event.type==="text"?event.text:"").join(""),
+            storeBase:async base=>{
+              c.state.baseByRun[run.id]=base;
+              await c.saveState({immediate:true});
+            },
+            append:async text=>{
+              if(run.status!=="running")return;
+              emit(c.state,run.id,{type:"text",text});
+              await c.saveState({immediate:true});
+            },
+            cancelled:()=>run.status==="cancelled",
+            schedule:async command=>{
+              if(run.status!=="running")return "Run is no longer active";
+              const result=await scheduleCommand(c,run.botId,command);
+              await c.saveState({immediate:true});
+              return result;
+            },
+          });
+          if(run.status!=="running")return;
+          if(outcome!=="completed")emit(c.state, run.id, {type:"error",message:outcome==="interrupted"?"Run interrupted during durable provider recovery":"Model turn did not complete"});
+          setStatus(c.state,run,outcome);
+        } else if (run.prompt.toLowerCase().startsWith("/approve ")) {
           const approval = { id: randomUUID(), runId: run.id, summary: run.prompt.slice(9), status: "pending" as const };
           c.state.approvals.push(approval);
           emit(c.state, run.id, { type: "approval", approval: { ...approval } });
           setStatus(c.state, run, "waiting");
         } else {
-          const scheduled = await scheduleCommand(c, run.botId, run.prompt);
-          for (const chunk of scheduled !== undefined ? [scheduled] : ["Fixture reply: ", run.prompt]) {
+          for (const chunk of ["Fixture reply: ", run.prompt]) {
             await wait(100);
             if (run.status !== "running") return;
             emit(c.state, run.id, { type: "text", text: chunk });
@@ -110,6 +165,8 @@ export const owner = actor({
         emit(c.state, run.id, { type: "error", message: "Turn could not complete" });
         setStatus(c.state, run, "failed");
       } finally {
+        delete c.vars.activeBots[run.botId];
+        if (terminal(run.status)) c.log.info({msg:"Run ended",runId:run.id,status:run.status});
         await c.saveState({ immediate: true });
         if (c.state.runs.some((item) => item.status === "queued")) await c.schedule.after(10, "pump");
       }
