@@ -21,7 +21,8 @@ const gateActor = actor({
   options:{actionTimeout:180_000},
   actions:{
     async turn(c, pause: boolean) {
-      const models = sarvamModels();
+      let providerEvents=0;
+      const models = sarvamModels(()=>providerEvents++);
       let calls=0;
       const extensions=createRegistry();
       // This gate has no shell, browser, files, network, or external mutation tools.
@@ -57,7 +58,7 @@ const gateActor = actor({
           const answer=await root.commit(tx=>tx.entry(AssistantEntry,settled.answer),context);
           const content=answer?.model?.[0]?.content;
           const text=Array.isArray(content) ? content.filter(block=>block.type==="text").map(block=>block.text).join("") : "";
-          return {submissionId:sub.id,calls,updates,partialUpdates,expected:text?.includes("GATE-RESULT-95")===true};
+          return {submissionId:sub.id,calls,updates,partialUpdates,providerEvents,expected:text?.includes("GATE-RESULT-95")===true};
         } finally { await watch.stop(); }
       } finally { await harness.close(context); }
     },
@@ -115,11 +116,11 @@ async function runChild(port:number,storage:string,pause:boolean) {
     if(pause){assert(killed&&signal==="SIGKILL","Runner did not reach tool checkpoint");return {submissionId};}
     const matched=/GATE_RESULT (\{[^\n]+\})/.exec(output);
     assert(matched,`No gate result (exit ${code}, signal ${signal})`);
-    const result=JSON.parse(matched[1]) as {submissionId:number;calls:number;updates:number;partialUpdates:number;expected:boolean};
+    const result=JSON.parse(matched[1]) as {submissionId:number;calls:number;updates:number;partialUpdates:number;providerEvents:number;expected:boolean};
     assert.equal(result.expected,true);
     assert.equal(result.calls,1);
     assert(result.updates>0,"No streamed watch progress");
-    assert(result.partialUpdates>0,"No streamed model partials observed");
+    assert(result.providerEvents>0,"No provider stream events observed");
     return result;
   } finally{ clearTimeout(timeout);if(cleanupTimer)clearTimeout(cleanupTimer); }
 }

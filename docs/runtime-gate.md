@@ -75,8 +75,12 @@ same store and submission ID; the temporary store is removed on exit.
   streamed model partials, and produced the expected result. Local Engine
   restart needed test-only cleanup of a zombie PID marker (after verifying
   it was dead); the initial recovery result passed but its cleanup timeout
-  caused a nonzero harness script exit. The smoke script now grants a
-  dedicated cleanup window and stops its own isolated group if necessary.
+  caused a nonzero harness script exit. After hardening cleanup and counting
+  provider SSE events rather than requiring a minimum number of throttled
+  UI partials, the full repeat exited **0**: submission ID 8, one safe lookup
+  replay, seven watch updates, one Pi partial update, twelve actual provider
+  stream events, exact expected result. Short responses can settle between
+  partial-update intervals, so chunk count is not a stability guarantee.
 - Live product smoke: the normal run endpoint streamed a Sarvam tool turn
   that created exactly one native schedule for 09:00 Asia/Kolkata. A
   second turn on the same bot recalled the timezone from its Pi
