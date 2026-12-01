@@ -1,0 +1,9 @@
+{
+  "name": "@bindu/contracts",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit --strict --skipLibCheck --target ES2022 --module ESNext --moduleResolution bundler src/index.ts"
+  }
+}

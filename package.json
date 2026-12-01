@@ -3,10 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx src/server.ts",
+    "dev": "pnpm --parallel --filter @bindu/api --filter @bindu/web dev",
     "chat": "tsx --env-file-if-exists=.env src/chat.ts",
-    "test": "tsx --test src/*.test.ts",
-    "check-types": "tsc --noEmit"
+    "test": "pnpm run test:prototype && pnpm -r --if-present test",
+    "check-types": "tsc --noEmit",
+    "dev:prototype": "tsx src/server.ts",
+    "test:prototype": "tsx --test src/*.test.ts",
+    "typecheck": "pnpm run check-types && pnpm -r --if-present typecheck",
+    "build": "pnpm -r --if-present build",
+    "lint": "pnpm -r --if-present lint",
+    "test:integration": "pnpm -r --if-present test:integration",
+    "test:browser": "pnpm -r --if-present test:browser"
   },
   "dependencies": {
     "@agentos-software/browserbase": "^0.3.3",
@@ -21,5 +28,9 @@
     "@types/node": "^22.19.15",
     "tsx": "^4.20.6",
     "typescript": "^5.9.2"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": "24.x"
   }
 }
