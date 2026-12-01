@@ -1,0 +1,75 @@
+import { randomUUID } from "node:crypto";
+import type { Approval, Bot, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
+
+/** One owner's durable state. Actor keys are derived from verified identities. */
+export type OwnerState = {
+  bots: Bot[];
+  runs: Run[];
+  events: RunEvent[];
+  approvals: Approval[];
+  schedules: Schedule[];
+  receipts: ScheduleReceipt[];
+  nextEventId: number;
+};
+
+export const newOwnerState = (): OwnerState => ({
+  bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1,
+});
+
+export const terminal = (status: RunStatus) =>
+  ["completed", "failed", "cancelled", "interrupted"].includes(status);
+
+type WithoutEnvelope<T> = T extends unknown ? Omit<T, "id" | "runId" | "at"> : never;
+type EventPayload = WithoutEnvelope<RunEvent>;
+
+/** Event cursors are monotonic across the owner actor, never message counts. */
+export function emit(state: OwnerState, runId: string, payload: EventPayload) {
+  state.events.push({ id: state.nextEventId++, runId, at: new Date().toISOString(), ...payload });
+}
+
+export function setStatus(state: OwnerState, run: Run, status: RunStatus) {
+  run.status = status;
+  emit(state, run.id, { type: "status", status });
+}
+
+export function enqueue(state: OwnerState, botId: string, prompt: string): Run {
+  if (!state.bots.some((bot) => bot.id === botId)) throw new Error("Bot not found");
+  const run: Run = { id: randomUUID(), botId, prompt, createdAt: new Date().toISOString(), status: "queued" };
+  state.runs.push(run);
+  emit(state, run.id, { type: "status", status: "queued" });
+  return run;
+}
+
+/** Never enqueue a second run when Rivet redelivers a cron occurrence. */
+export function dispatchOccurrence(state: OwnerState, scheduleId: string, scheduledAt: number) {
+  const schedule = state.schedules.find((item) => item.id === scheduleId && item.enabled);
+  if (!schedule) return null;
+  const occurrenceId = String(scheduledAt);
+  const previous = state.receipts.find((item) => item.scheduleId === scheduleId && item.occurrenceId === occurrenceId);
+  if (previous) return previous;
+  const run = enqueue(state, schedule.botId, schedule.prompt);
+  const receipt: ScheduleReceipt = { scheduleId, occurrenceId, runId: run.id };
+  state.receipts.push(receipt);
+  schedule.lastRunId = run.id;
+  return receipt;
+}
+
+export function validateTimezone(timezone: string) {
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }); }
+  catch { throw new Error("Invalid timezone"); }
+}
+
+export function readEvents(state: OwnerState, botId: string, runId: string, cursor: number) {
+  const run = state.runs.find((item) => item.id === runId && item.botId === botId);
+  return run ? { run, events: state.events.filter((event) => event.runId === runId && event.id > cursor) } : null;
+}
+
+/** Pending approvals cannot be decided twice or after their turn ends. */
+export function decideApproval(state: OwnerState, botId: string, runId: string, id: string, approved: boolean) {
+  const run = state.runs.find((item) => item.id === runId && item.botId === botId);
+  const approval = state.approvals.find((item) => item.id === id && item.runId === runId);
+  if (!run || !approval || approval.status !== "pending" || run.status !== "waiting") return null;
+  approval.status = approved ? "approved" : "denied";
+  emit(state, runId, { type: "approval", approval: { ...approval } });
+  return approval;
+}
