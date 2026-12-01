@@ -36,6 +36,8 @@ pnpm --filter @bindu/api test
 pnpm --filter @bindu/api test:integration
 # Wait for the real native due occurrence; no model credentials needed.
 BINDU_TEST_NATIVE_CRON=1 pnpm --filter @bindu/api test:integration
+# Multi-minute fixture turn, with no application activity after acknowledgment.
+BINDU_TEST_LONG_RUN=1 pnpm --filter @bindu/api test:integration
 # Explicit opt-in to paid live model requests, with a key in the environment.
 NODE_USE_ENV_PROXY=1 BINDU_SMOKE_SARVAM=1 pnpm --filter @bindu/api test:integration
 NODE_USE_ENV_PROXY=1 pnpm --filter @bindu/api smoke:harness

@@ -152,8 +152,11 @@ export const owner = actor({
           emit(c.state, run.id, { type: "approval", approval: { ...approval } });
           setStatus(c.state, run, "waiting");
         } else {
+          // The fixture delay is configurable only for repeatable long-run acceptance.
+          const fixtureDelay = Number(process.env.BINDU_FIXTURE_STEP_MS ?? 100);
+          const stepMs = Number.isSafeInteger(fixtureDelay) && fixtureDelay >= 0 && fixtureDelay <= 65_000 ? fixtureDelay : 100;
           for (const chunk of ["Fixture reply: ", run.prompt]) {
-            await wait(100);
+            await wait(stepMs);
             if (run.status !== "running") return;
             emit(c.state, run.id, { type: "text", text: chunk });
             await c.saveState({ immediate: true });

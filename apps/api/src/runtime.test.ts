@@ -111,6 +111,24 @@ test.runIf(process.env.BINDU_TEST_NATIVE_CRON === "1")("native cron dispatches u
   expect((await request(path+`/schedules/${schedule.id}`,"DELETE")).status).toBe(204);
 },75_000);
 
+test.runIf(process.env.BINDU_TEST_LONG_RUN === "1")("a multi-minute run completes without an SSE subscriber", async () => {
+  process.env.BINDU_FIXTURE_STEP_MS = "62000";
+  try {
+    const bot = await parsed<Bot>(await request("bots", "POST", {name:"Long unattended run"}));
+    const path = `bots/${bot.id}/runs`;
+    const start = Date.now();
+    const run = await parsed<Run>(await request(path, "POST", {prompt:"Background fixture"}));
+    expect(Date.now() - start).toBeLessThan(5000);
+    // No polling, subscribing or application activity during the multi-minute turn.
+    await wait(128_000);
+    const all = await events(await request(`${path}/${run.id}/events`));
+    expect(all.map(event=>event.type)).toEqual(["status","status","text","text","status"]);
+    expect(all.at(-1)).toMatchObject({type:"status",status:"completed"});
+    expect(all.filter(event=>event.type==="text").map(event=>event.text).join("")).toBe("Fixture reply: Background fixture");
+    expect(await events(await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-alice",all[1].id))).toEqual(all.slice(2));
+  } finally { delete process.env.BINDU_FIXTURE_STEP_MS; }
+}, 160_000);
+
 test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live Pi runtime streams a tiered schedule tool turn",async()=>{
   expect(process.env.SARVAM_API_KEY).toBeTruthy();
   process.env.BINDU_MODEL_PROVIDER="sarvam";
