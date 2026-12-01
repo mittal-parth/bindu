@@ -41,5 +41,19 @@ The fixture suite does not require paid provider credentials. For container-base
 local checks, run `bash deploy/smoke-local.sh`; Compose routes web and
 authenticated API traffic through Caddy on localhost.
 
-Live acceptance and public deployment are separate gates. Do not treat the
-fixture stack as a verified production deployment.
+## Live model development
+
+The selected harness is Pi Durable (1.7.0) with Sarvam's `glm5.3`.
+To run it locally with the development/fixture identity and safe, bot-scoped
+schedule tools, set `BINDU_MODEL_PROVIDER=sarvam` and provide
+`SARVAM_API_KEY`; keep the other settings appropriate for local development.
+Run `pnpm dev` (not `pnpm dev:fixture`, which deliberately selects all fixtures).
+This mode makes paid model requests.
+
+See [the runtime gate](docs/runtime-gate.md) for the exact smoke commands,
+recovery boundaries and model verification results. See the
+[deployment runbook](deploy/README.md) for AWS and production release gates.
+
+Native AgentCore and Composio provider integration, real Supabase sign-in,
+and production storage and host recovery are not verified by the fixture stack.
+Do not treat the local pilot as a verified production deployment.

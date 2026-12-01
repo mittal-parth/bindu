@@ -1,6 +1,6 @@
 # Bindu deployment and recovery
 
-This is the planned single-host pilot path. **The local fixture build is not a production release.** Public deployment depends on selecting and proving the live model harness, implementing and proving the AgentCore and Composio providers, confirming AWS region/quotas and storage recovery, and configuring Supabase OAuth. The current fixture runtime rejects a live-model configuration rather than pretending to run it. No AWS resources, DNS records, or production provider settings are created by CI.
+This is the planned single-host pilot path. **The local fixture build is not a production release.** Pi Durable with Sarvam is selected and has passed the local model and recovery gates (see [runtime gate](../docs/runtime-gate.md)). Public deployment still depends on implementing and proving the native AgentCore and Composio providers, confirming AWS region/quotas and storage recovery, and configuring Supabase OAuth. No AWS resources, DNS records, or production provider settings are created by CI.
 
 ## Credential-free local Compose
 
