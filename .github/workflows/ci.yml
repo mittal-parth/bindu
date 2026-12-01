@@ -53,6 +53,20 @@ jobs:
       - run: cfn-lint -r ap-south-1 -t infra/pilot.yaml
       - run: PYTHONDONTWRITEBYTECODE=1 python deploy/prepare-env.test.py
       - run: docker compose -f deploy/compose.yaml config --quiet
+      - name: Validate production Compose configuration with synthetic values
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: fixture
+          SARVAM_API_KEY: fixture
+          COMPOSIO_API_KEY: fixture
+          RIVET_TOKEN: fixture
+          AWS_REGION: ap-south-1
+          BINDU_AGENTCORE_BROWSER_IDENTIFIER: fixture
+          BINDU_ARTIFACTS_BUCKET: fixture
+          RIVET_BUCKET: fixture
+          BINDU_LOG_GROUP: fixture
+          BINDU_STATE_DIR: /srv/bindu/state
+        run: docker compose -f deploy/compose.yaml -f deploy/compose.production.yaml config --quiet
       - run: docker compose -f deploy/compose.yaml run --no-deps --rm caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Compose local smoke
         run: bash deploy/smoke-local.sh
