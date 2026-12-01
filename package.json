@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @bindu/api --filter @bindu/web dev",
     "chat": "tsx --env-file-if-exists=.env src/chat.ts",
-    "test": "pnpm run test:prototype && pnpm -r --if-present test",
+    "test": "pnpm run test:prototype && pnpm -r --if-present test && node --test deploy/validate-env.test.mjs",
     "check-types": "tsc --noEmit",
     "dev:prototype": "tsx src/server.ts",
     "test:prototype": "tsx --test src/*.test.ts",
@@ -13,7 +13,8 @@
     "build": "pnpm -r --if-present build",
     "lint": "pnpm -r --if-present lint",
     "test:integration": "pnpm -r --if-present test:integration",
-    "test:browser": "pnpm -r --if-present test:browser"
+    "test:browser": "pnpm -r --if-present test:browser",
+    "dev:fixture": "BINDU_PUBLIC_ORIGIN=http://localhost:3000 BINDU_AUTH_MODE=fixture BINDU_MODEL_PROVIDER=fixture BINDU_BROWSER_PROVIDER=local BINDU_TOOL_PROVIDER=fixture pnpm dev"
   },
   "dependencies": {
     "@agentos-software/browserbase": "^0.3.3",
