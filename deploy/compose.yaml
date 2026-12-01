@@ -14,6 +14,7 @@ services:
       BINDU_TOOL_PROVIDER: fixture
       BINDU_API_PORT: "3001"
       RIVETKIT_STORAGE_PATH: /var/lib/bindu/rivet
+      BINDU_PROVIDER_DATA_DIR: /var/lib/bindu/providers
     volumes:
       - api-data:/var/lib/bindu
     healthcheck:
@@ -41,7 +42,7 @@ services:
         condition: service_healthy
     restart: unless-stopped
   caddy:
-    image: caddy:2.10.2-alpine
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
     environment:
       BINDU_HOST: http://localhost
     ports:
