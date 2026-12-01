@@ -23,6 +23,11 @@ Parameters:
     Type: String
     Default: t3.large
     AllowedValues: [t3.large, t3.xlarge, t3.2xlarge]
+  HostPrivateIp:
+    Type: String
+    Default: 10.77.1.10
+    AllowedValues: [10.77.1.10, 10.77.1.11]
+    Description: Switch addresses to replace a stopped host while preserving the stack and buckets.
   AmiId:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
@@ -306,6 +311,7 @@ Resources:
       InstanceType: !Ref InstanceType
       IamInstanceProfile: !Ref InstanceProfile
       SubnetId: !Ref Subnet
+      PrivateIpAddress: !Ref HostPrivateIp
       SecurityGroupIds: [!Ref SecurityGroup]
       MetadataOptions:
         HttpTokens: required
