@@ -33,6 +33,11 @@ The integrated local suite passed:
   browser takeover and artifacts, account switching and sign-out.
 - 3 deployment secret-preparation tests, CloudFormation lint in ap-south-1,
   Compose configuration validation, and Caddy route validation.
+- A clean Pi-integrated container build and full Caddy/Compose smoke passed
+  with exit 0: authenticated streaming, final-cursor replay, native runner
+  restart, actual Chromium takeover/login/screenshot and cross-owner denial.
+  The managed Cloud environment needed ephemeral build-time proxy CA mounts;
+  those were not committed or included in the built images.
 
 The separate live model acceptance passed with all five native integration
 cases enabled. The repeatable Actor recovery smoke passed with exit 0 and
