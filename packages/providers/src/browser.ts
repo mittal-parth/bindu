@@ -14,7 +14,7 @@ type ActiveSession = {
   context: BrowserContext;
   page: Page;
   frames: Frame[];
-  expires: NodeJS.Timeout;
+  expires?: NodeJS.Timeout;
   tail: Promise<unknown>;
 };
 
@@ -49,7 +49,6 @@ export class BrowserService {
   private browser?: Promise<Browser>;
   private fixture?: Promise<Awaited<ReturnType<typeof fixtureServer>>>;
   private readonly sessions = new Map<string, ActiveSession>();
-  private readonly terminals = new Map<string, {ownerId: string; session: BrowserSession}>();
   private readonly owners = new Set<string>();
   private readonly ttl: number;
   constructor(private readonly store: FixtureStore, private readonly options: BrowserOptions = {}) {
@@ -59,7 +58,12 @@ export class BrowserService {
   private getBrowser() {
     const executablePath = this.options.executablePath ?? process.env.BINDU_CHROMIUM_PATH ??
       (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-    if (!this.browser) this.browser = chromium.launch({ headless: true, executablePath });
+    if (!this.browser) {
+      const launch = chromium.launch({ headless: true, executablePath });
+      this.browser = launch;
+      const clear = () => { if (this.browser === launch) this.browser = undefined; };
+      void launch.then(browser => browser.on("disconnected", clear), clear);
+    }
     return this.browser;
   }
 
@@ -82,11 +86,17 @@ export class BrowserService {
       const session: BrowserSession = { id: randomUUID(), runId, status: "automating" };
       const active: ActiveSession = {
         ownerId, session, context, page, frames: [], tail: Promise.resolve(),
-        expires: setTimeout(() => { void this.expire(ownerId, session.id).catch(() => {}); }, this.ttl),
       };
-      active.expires.unref();
+      // Store before exposing the session, so an API restart can report expiry.
       await this.record(active);
+      await this.persistSession(active);
+      if (page.isClosed()) throw new ProviderError(503, "Browser closed during startup");
       this.sessions.set(session.id, active);
+      context.on("close", () => {
+        if (this.sessions.get(session.id) === active) void this.expire(ownerId, session.id).catch(() => {});
+      });
+      active.expires = setTimeout(() => { void this.expire(ownerId, session.id).catch(() => {}); }, this.ttl);
+      active.expires.unref();
       return { ...session };
     } catch (error) {
       await context?.close().catch(() => {});
@@ -95,17 +105,23 @@ export class BrowserService {
     }
   }
 
-  get(ownerId: string, id: string): BrowserSession {
-    const found = this.sessions.get(id) ?? this.terminals.get(id);
+  async get(ownerId: string, id: string): Promise<BrowserSession> {
+    const active = this.sessions.get(id);
+    const found = active ?? await this.store.read<{ ownerId: string; session: BrowserSession }>("sessions", id);
     if (!found || found.ownerId !== ownerId) throw new ProviderError(404, "Browser session not found");
-    return { ...found.session };
+    // A running session persisted by an earlier process no longer has a browser.
+    const session = { ...found.session };
+    if (!active && (session.status === "automating" || session.status === "taken-over")) {
+      session.status = "expired";
+    }
+    return session;
   }
 
   /** Every action and takeover goes through one queue; no agent input overlaps handoff. */
-  private run<T>(ownerId: string, id: string, task: (session: ActiveSession) => Promise<T>): Promise<T> {
+  private async run<T>(ownerId: string, id: string, task: (session: ActiveSession) => Promise<T>): Promise<T> {
     const active = this.sessions.get(id);
     if (!active) {
-      this.get(ownerId, id);
+      await this.get(ownerId, id);
       throw new ProviderError(409, "Browser session ended; start from saved profile");
     }
     if (active.ownerId !== ownerId) throw new ProviderError(404, "Browser session not found");
@@ -120,7 +136,7 @@ export class BrowserService {
   async takeOver(ownerId: string, id: string): Promise<BrowserSession> {
     return this.run(ownerId, id, async active => {
       if (active.session.status !== "automating") throw new ProviderError(409, "Browser already taken over");
-      active.session.status = "taken-over";
+      await this.persistSession(active, "taken-over");
       return { ...active.session };
     });
   }
@@ -129,7 +145,7 @@ export class BrowserService {
     return this.run(ownerId, id, async active => {
       if (active.session.status !== "taken-over") throw new ProviderError(409, "Browser not taken over");
       await this.save(active);
-      active.session.status = "automating";
+      await this.persistSession(active, "automating");
       return { ...active.session };
     });
   }
@@ -171,6 +187,12 @@ export class BrowserService {
     await this.store.write("profiles", active.ownerId, await active.context.storageState());
   }
 
+  private async persistSession(active: ActiveSession, status = active.session.status): Promise<void> {
+    const session = { ...active.session, status };
+    await this.store.write("sessions", session.id, { ownerId: active.ownerId, session });
+    active.session = session;
+  }
+
   private async artifact(active: ActiveSession, kind: Artifact["kind"], contentType: string, bytes: Uint8Array): Promise<Artifact> {
     const artifact: Artifact = { id: randomUUID(), runId: active.session.runId, kind, contentType };
     const record: StoredArtifact = { ownerId: active.ownerId, artifact, bytes: Buffer.from(bytes).toString("base64") };
@@ -195,9 +217,12 @@ export class BrowserService {
     clearTimeout(active.expires);
     active.session.status = status;
     this.sessions.delete(active.session.id);
-    this.terminals.set(active.session.id, { ownerId: active.ownerId, session: { ...active.session } });
-    try { await active.context.close(); }
-    finally { this.owners.delete(active.ownerId); }
+    try {
+      await this.persistSession(active);
+    } finally {
+      try { await active.context.close().catch(() => {}); }
+      finally { this.owners.delete(active.ownerId); }
+    }
   }
 
   async close(ownerId: string, id: string): Promise<{session: BrowserSession; replay: Artifact}> {
@@ -217,6 +242,10 @@ export class BrowserService {
   async shutdown(): Promise<void> {
     for (const { ownerId, session } of this.sessions.values()) await this.expire(ownerId, session.id).catch(() => {});
     if (this.browser) await (await this.browser).close();
-    if (this.fixture) (await this.fixture).server.close();
+    if (this.fixture) {
+      const { server } = await this.fixture;
+      await new Promise<void>(resolve => server.close(() => resolve()));
+      this.fixture = undefined;
+    }
   }
 }

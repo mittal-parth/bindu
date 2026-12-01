@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /** Fixture storage keys never include raw account identifiers or request paths. */
@@ -29,7 +29,11 @@ export class FixtureStore {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const path = join(dir, key(id));
     const temp = path + "." + randomUUID();
-    await writeFile(temp, JSON.stringify(data), { mode: 0o600 });
-    await rename(temp, path);
+    try {
+      await writeFile(temp, JSON.stringify(data), { mode: 0o600 });
+      await rename(temp, path);
+    } finally {
+      await rm(temp, { force: true }).catch(() => {});
+    }
   }
 }

@@ -22,7 +22,7 @@ test("local Chromium takeover, exclusive profile, persisted sign-in and private 
     assert.ok(status(409)(two.reason));
     const id = one.value.id;
     assert.match(await service.readFixture("alice", id), /local test account/);
-    assert.throws(() => service.get("bob", id), status(404));
+    await assert.rejects(service.get("bob", id), status(404));
     await assert.rejects(service.signIn("alice", id), status(409));
     // Enqueued automation after takeover must not touch the page.
     const [takeover, automation] = await Promise.allSettled([service.takeOver("alice", id), service.readFixture("alice", id)]);
@@ -46,13 +46,24 @@ test("local Chromium takeover, exclusive profile, persisted sign-in and private 
     assert.ok(frames.every((frame: {image: string}) => frame.image.startsWith("iVBOR")));
     await assert.rejects(service.readArtifact("bob", replay.id), status(404));
     await service.shutdown();
+    // A previous process may leave an active status on disk after an abrupt stop.
+    await store.write("sessions", "orphan", { ownerId: "alice", session: { id: "orphan", runId: "run-3", status: "taken-over" } });
     reopened = new BrowserService(store);
+    assert.equal((await reopened.get("alice", "orphan")).status, "expired");
+    await assert.rejects(reopened.get("bob", "orphan"), status(404));
+    await assert.rejects(reopened.handBack("alice", "orphan"), status(409));
     const second = await reopened.start("alice", "run-3");
     assert.match(await reopened.readFixture("alice", second.id), /Signed in/);
     const differentOwner = await reopened.start("bob", "run-4");
     assert.match(await reopened.readFixture("bob", differentOwner.id), /local test account/);
+    await reopened.takeOver("bob", differentOwner.id);
+    await reopened.signIn("bob", differentOwner.id);
+    // A timeout before the explicit save must not persist a partial login.
+    await reopened.expire("bob", differentOwner.id);
+    const newBob = await reopened.start("bob", "run-6");
+    assert.match(await reopened.readFixture("bob", newBob.id), /local test account/);
     await reopened.expire("alice", second.id);
-    assert.equal(reopened.get("alice", second.id).status, "expired");
+    assert.equal((await reopened.get("alice", second.id)).status, "expired");
     await assert.rejects(reopened.readFixture("alice", second.id), status(409));
     const third = await reopened.start("alice", "run-5");
     assert.match(await reopened.readFixture("alice", third.id), /Signed in/);

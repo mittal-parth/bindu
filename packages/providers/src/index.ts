@@ -45,7 +45,7 @@ export function createProviderRouter(options: {dataDir?: string; browserProvider
         return json(await browser.start(ownerId, context.runId), 201);
       }
       if (resource === "browser" && id && parts.length <= 5) {
-        if (!action && req.method === "GET") return json(browser.get(ownerId, id));
+        if (!action && req.method === "GET") return json(await browser.get(ownerId, id));
         if (action === "live-view" && req.method === "GET") return media(await browser.liveView(ownerId, id), "image/png");
         if (req.method === "POST") {
           if (action === "takeover") return json(await browser.takeOver(ownerId, id));
