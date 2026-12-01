@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "test:browser": "next build && playwright test"
+    "test:browser": "playwright test",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -31,6 +32,8 @@
     "@types/react-dom": "19.2.3",
     "tailwindcss": "4.3.5",
     "tsx": "4.22.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.4.5"
   }
 }

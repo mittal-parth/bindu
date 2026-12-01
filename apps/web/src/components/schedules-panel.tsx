@@ -45,10 +45,19 @@ export function SchedulesPanel({ api, bot, onClose }: { api: ApiClient; bot: Bot
         {row.enabled ? <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <CircleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
         <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{row.prompt}</p>
           <p className="mt-1 text-xs text-muted-foreground">{row.enabled ? row.cron : "Paused"} · {row.timezone}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Next run: {formatWhen(row.nextRunAt, row.timezone)}</p>
           <p className="mt-1 text-xs text-muted-foreground">Last result: {row.lastRunId ? <a href={`#run-${row.lastRunId}`} className="underline">View run</a> : "None yet"}</p>
         </div>
         <Switch aria-label={`${row.enabled ? "Disable" : "Enable"} ${row.prompt}`} checked={row.enabled} disabled={pending !== undefined} onCheckedChange={(checked) => void toggle(row, checked)} />
       </li>)}</ul>
     </div>
   </aside>;
+}
+
+/** Display scheduled instants in the schedule’s own timezone. */
+function formatWhen(iso: string | undefined, timeZone: string) {
+  if (!iso) return "None";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "None";
+  try { return new Intl.DateTimeFormat(undefined, { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date); } catch { return "None"; }
 }
