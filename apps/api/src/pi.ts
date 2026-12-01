@@ -103,6 +103,7 @@ export async function runPiTurn(hooks:PiHooks):Promise<PiOutcome> {
     },100);
     cancellation.unref();
     try {
+      if(hooks.cancelled())return "cancelled";
       const submission=await root.submit({type:"input",content:hooks.run.prompt,requestId:hooks.run.id},context);
       const settled=await submission.wait(context);
       await watch.stop();

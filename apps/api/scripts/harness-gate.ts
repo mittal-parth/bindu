@@ -109,7 +109,7 @@ async function runChild(port:number,storage:string,pause:boolean) {
   child.stderr?.on("data",onOutput);
   const timeout=setTimeout(()=>{try{process.kill(-child.pid!,"SIGKILL");}catch{}},300_000);
   try{
-    const [code,signal]=await once(child,"exit");
+    const [code,signal]=await once(child,"close");
     const submissionId=Number(/GATE_SUBMISSION (\d+)/.exec(output)?.[1]);
     assert(Number.isSafeInteger(submissionId),"No durable submission admitted");
     if(pause){assert(killed&&signal==="SIGKILL","Runner did not reach tool checkpoint");return {submissionId};}
@@ -124,31 +124,63 @@ async function runChild(port:number,storage:string,pause:boolean) {
   } finally{ clearTimeout(timeout);if(cleanupTimer)clearTimeout(cleanupTimer); }
 }
 
+/** Wait for the Engine that belongs to the isolated test store, never signal another
+ * process. In containers PID 1 may retain a zombie even after Engine shutdown.
+ */
+async function settleEngine(storage:string) {
+  const marker=join(storage,".rivetkit","var","engine","runtime.json");
+  const raw=await readFile(marker,"utf8").catch(error=>{
+    if((error as NodeJS.ErrnoException).code==="ENOENT")return undefined;
+    throw error;
+  });
+  if(!raw)return;
+  const {pid}=JSON.parse(raw) as {pid:number};
+  assert(Number.isSafeInteger(pid)&&pid>1,"Invalid isolated Engine PID");
+  const expectedConfig=join(storage,".rivetkit","var","engine","config.json");
+  async function identifiedAlive() {
+    try{process.kill(pid,0);}catch(error){if((error as NodeJS.ErrnoException).code==="ESRCH")return false;throw error;}
+    // The smoke runs under Linux. A zombie has no live Engine or storage descriptor.
+    const stat=await readFile(`/proc/${pid}/stat`,"utf8").catch(()=>undefined);
+    if(!stat||stat.slice(stat.lastIndexOf(")")+2).startsWith("Z "))return false;
+    const command=await readFile(`/proc/${pid}/cmdline`,"utf8").catch(()=>undefined);
+    if(!command)return false;
+    const args=command.split("\0");
+    const index=args.indexOf("--config");
+    // A recycled PID never identifies our Engine: do not signal it.
+    return args[0]?.endsWith("/rivet-engine")&&index!==-1&&args[index+1]===expectedConfig;
+  }
+  for(let i=0;i<30;i++){
+    if(!(await identifiedAlive())){await rm(marker,{force:true});return;}
+    await wait(500);
+  }
+  if(await identifiedAlive())process.kill(pid,"SIGTERM");
+  for(let i=0;i<20;i++){
+    if(!(await identifiedAlive())){await rm(marker,{force:true});return;}
+    await wait(500);
+  }
+  if(await identifiedAlive())process.kill(pid,"SIGKILL");
+  for(let i=0;i<10;i++){
+    if(!(await identifiedAlive())){await rm(marker,{force:true});return;}
+    await wait(500);
+  }
+  throw new Error("Isolated Engine still stopping; preserve temporary store at "+storage);
+}
 async function main() {
+  if(process.platform!=="linux")throw new Error("The process-restart gate requires Linux");
   if(!process.env.SARVAM_API_KEY)throw new Error("SARVAM_API_KEY is required");
   const storage=await mkdtemp(join(tmpdir(),"bindu-pi-gate-"));
   const port=Number(process.env.BINDU_GATE_ENGINE_PORT??"16421");
   try {
     const interrupted=await runChild(port,storage,true);
-    // The isolated engine was also killed. In minimal CI containers, PID 1 may
-    // retain a zombie PID; Rivet correctly refuses to start if its PID marker
-    // still describes a live process. Remove only our test marker after proving
-    // that the identified engine is dead or a zombie; never touch its data.
-    await wait(1000);
-    const marker=join(storage,".rivetkit","var","engine","runtime.json");
-    const {pid}=JSON.parse(await readFile(marker,"utf8")) as {pid:number};
-    let alive=true;
-    try{process.kill(pid,0);}catch(error){if((error as NodeJS.ErrnoException).code==="ESRCH")alive=false;else throw error;}
-    if(alive && process.platform==="linux"){
-      const stat=await readFile(`/proc/${pid}/stat`,"utf8").catch(()=>undefined);
-      if(stat?.slice(stat.lastIndexOf(")")+2).startsWith("Z "))alive=false;
-    }
-    assert(!alive,"Isolated Engine is still alive; refusing restart");
-    await rm(marker,{force:true});
+    // Ensure the isolated Engine is stopped before reopening its durable store.
+    await settleEngine(storage);
     const recovered=await runChild(port,storage,false);
     assert.equal(interrupted.submissionId,recovered.submissionId);
     console.log("Pi Durable actor recovery gate passed");
-  } finally {await rm(storage,{recursive:true,force:true});}
+  } finally {
+    await settleEngine(storage);
+    await rm(storage,{recursive:true,force:true});
+  }
 }
 
 if(process.argv[2]==="worker"){
