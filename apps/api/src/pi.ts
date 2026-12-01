@@ -63,7 +63,7 @@ function scheduleTools(hooks: PiHooks) {
 
 export type PiOutcome = "completed" | "failed" | "interrupted" | "cancelled";
 
-/** One Pi Durable conversation per bot, backed by the actor's remote/local SQLite. 
+/** One Pi Durable conversation per bot, backed by the actor's remote/local SQLite.
  * Run ID is the stable submission ID, so recovery resumes an existing turn rather
  * than submitting duplicate text. Persisted UI chunks are append-only: a divergent
  * provider retry gets an explicit interrupted outcome instead of corrupting history.
