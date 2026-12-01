@@ -39,6 +39,8 @@ jobs:
       - run: node --test deploy/validate-env.test.mjs
       - run: pnpm build
       - run: pnpm test:integration
+        env:
+          BINDU_TEST_NATIVE_CRON: '1'
       - run: pnpm test:browser
 
   stack:
