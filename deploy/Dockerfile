@@ -10,13 +10,16 @@ RUN pnpm install --frozen-lockfile
 FROM workspace AS api
 USER root
 # Local fixtures use actual Chromium, including in credential-free CI.
-RUN apt-get update && apt-get install -y --no-install-recommends chromium ca-certificates     && rm -rf /var/lib/apt/lists/*
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends chromium ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
 ENV BINDU_CHROMIUM_PATH=/usr/bin/chromium
 USER node
 EXPOSE 3001
-CMD ["sh", "-c", "node deploy/validate-env.mjs api && exec pnpm --filter @bindu/api dev"]
+CMD ["sh", "-c", "node deploy/validate-env.mjs api && exec pnpm --filter @bindu/api start"]
 
 FROM workspace AS web
+ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @bindu/web build
 ENV NODE_ENV=production
 EXPOSE 3000

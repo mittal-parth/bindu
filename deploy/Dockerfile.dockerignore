@@ -1,6 +1,6 @@
 .git
 .agents
-.rivet
+**/.rivet
 **/node_modules
 **/.next
 **/coverage
