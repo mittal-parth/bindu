@@ -78,7 +78,7 @@ export function Chat({ api, bot, fixture, onPreview }: { api: ApiClient; bot: Bo
       {/* A fixture connection card must remain reachable even before a first turn. */}
       {connections && runs?.length === 0 && <ConnectionPanel api={api} fixture={fixture} onClose={() => setConnections(false)} />}
       <form onSubmit={send} className="rounded-2xl border bg-card p-2 shadow-xs focus-within:ring-1 focus-within:ring-ring">
-        <Textarea ref={promptRef} aria-label="Message" placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className="max-h-48 min-h-14 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" onKeyDown={(event) => {
+        <Textarea ref={promptRef} aria-label="Message" maxLength={20000} placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className="max-h-48 min-h-14 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
         <div className="flex items-center justify-between gap-2 px-1 pb-1">

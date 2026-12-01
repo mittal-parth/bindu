@@ -15,8 +15,13 @@ export function useRunEvents(api: ApiClient, run: Run) {
     let terminal = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const sleep = (ms: number) => new Promise<void>((resolve) => {
-      retryTimer = setTimeout(resolve, ms);
-      controller.signal.addEventListener("abort", () => { clearTimeout(retryTimer); resolve(); }, { once: true });
+      const finish = () => {
+        clearTimeout(retryTimer);
+        controller.signal.removeEventListener("abort", finish);
+        resolve();
+      };
+      retryTimer = setTimeout(finish, ms);
+      controller.signal.addEventListener("abort", finish, { once: true });
     });
     async function listen() {
       while (!controller.signal.aborted) {

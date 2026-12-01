@@ -46,7 +46,7 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   await expect(page.getByText("Hello from the fixture", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: new RegExp(name) }).click();
   await expect(page.getByTestId("assistant-reply")).toHaveText("Fixture reply: Hello from the fixture");
-  const second = await browser.newContext();
+  const second = await browser.newContext({ baseURL: new URL(firstBotUrl).origin });
   const bob = await second.newPage();
   await signIn(bob, "Bob");
   await bob.goto(firstBotUrl);
@@ -105,7 +105,7 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await page.getByRole("button", { name: "Connections", exact: true }).click();
   await expect(panel.getByText("fixture-inbox")).toBeVisible();
   await panel.getByRole("button", { name: "Read inbox" }).click();
-  await expect(panel.getByText("fixture-inbox")).toBeVisible();
+  await expect(panel.getByText("Welcome to the fixture inbox")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
   await page.goto(address);
