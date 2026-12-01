@@ -1,0 +1,59 @@
+"use client";
+/** Every run subscribes from its own cursor. Reconnect never resends the prompt. */
+import { useEffect, useState } from "react";
+import { type ApiClient, ApiError, mergeEvents, readEvents, runPath } from "./api";
+import type { Run, RunEvent, RunStatus } from "./contracts";
+export const terminalStatuses = new Set<RunStatus>(["completed", "failed", "cancelled", "interrupted"]);
+export function useRunEvents(api: ApiClient, run: Run) {
+  const [events, setEvents] = useState<RunEvent[]>([]);
+  const [connection, setConnection] = useState<"connecting" | "connected" | "reconnecting" | "unavailable">("connecting");
+  const [failure, setFailure] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let cursor = 0;
+    let failures = 0;
+    let terminal = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const sleep = (ms: number) => new Promise<void>((resolve) => {
+      retryTimer = setTimeout(resolve, ms);
+      controller.signal.addEventListener("abort", () => { clearTimeout(retryTimer); resolve(); }, { once: true });
+    });
+    async function listen() {
+      while (!controller.signal.aborted) {
+        try {
+          const response = await api.request(`${runPath(run.botId, run.id)}/events?cursor=${cursor}`, {
+            signal: controller.signal,
+            headers: { Accept: "text/event-stream", "Last-Event-ID": String(cursor) },
+          });
+          if (controller.signal.aborted) return;
+          if (!response.body) throw new Error("Missing event stream.");
+          setConnection("connected");
+          setFailure(undefined);
+          for await (const event of readEvents(response.body)) {
+            if (controller.signal.aborted) return;
+            if (event.runId !== run.id) throw new Error("Event belongs to another run.");
+            if (event.id <= cursor) continue;
+            cursor = event.id;
+            failures = 0;
+            setEvents((previous) => mergeEvents(previous, [event]));
+            // Browser artifacts and late state updates may be written after a
+            // run's terminal text. Consume the entire replay before closing.
+            if (event.type === "status" && terminalStatuses.has(event.status)) terminal = true;
+          }
+          if (terminal) return;
+          // A clean EOF without a terminal event is also a disconnect.
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+            setConnection("unavailable"); setFailure(error.message); return;
+          }
+        }
+        setConnection("reconnecting");
+        await sleep(Math.min(500 * 2 ** failures++, 6000));
+      }
+    }
+    void listen();
+    return () => { controller.abort(); clearTimeout(retryTimer); };
+  }, [api, run.id, run.botId]);
+  return { events, connection, failure };
+}

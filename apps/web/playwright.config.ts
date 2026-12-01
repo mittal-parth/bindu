@@ -1,0 +1,42 @@
+import { defineConfig } from "@playwright/test";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const storage = mkdtempSync(join(tmpdir(), "bindu-e2e-"));
+const chromium = process.env.BINDU_CHROMIUM_PATH ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
+const env = {
+  BINDU_AUTH_MODE: "fixture",
+  BINDU_MODEL_PROVIDER: "fixture",
+  BINDU_BROWSER_PROVIDER: "local",
+  BINDU_TOOL_PROVIDER: "fixture",
+  BINDU_PUBLIC_ORIGIN: "http://127.0.0.1:3010",
+};
+export default defineConfig({
+  testDir: "./e2e",
+  timeout: 60_000,
+  workers: 1,
+  use: {
+    baseURL: "http://127.0.0.1:3010",
+    browserName: "chromium",
+    launchOptions: { executablePath: chromium },
+    trace: "retain-on-failure",
+  },
+  webServer: [
+    {
+      command: "pnpm --filter @bindu/api start",
+      cwd: "../..",
+      url: "http://127.0.0.1:3001/health",
+      timeout: 60_000,
+      reuseExistingServer: false,
+      env: { ...env, BINDU_API_PORT: "3001", RIVETKIT_STORAGE_PATH: join(storage, "rivet"), BINDU_PROVIDER_DATA_DIR: join(storage, "providers"), ...(chromium ? { BINDU_CHROMIUM_PATH: chromium } : {}) },
+    },
+    {
+      command: "node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3010",
+      url: "http://127.0.0.1:3010/api/health",
+      timeout: 60_000,
+      reuseExistingServer: false,
+      env,
+    },
+  ],
+});

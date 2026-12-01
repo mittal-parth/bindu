@@ -1,0 +1,113 @@
+/** Ported product assertions from Companion's chat tests to the durable Bindu API. */
+import { expect, test, type Page } from "@playwright/test";
+
+async function signIn(page: Page, user = "Alice") {
+  await page.goto("/");
+  await page.getByRole("button", { name: `Continue as ${user}` }).click();
+  await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
+}
+async function createBot(page: Page, name: string) {
+  await page.getByRole("navigation", { name: "Bots" }).getByRole("button", { name: "New bot", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Create bot", exact: true }).click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/bots\//);
+}
+async function send(page: Page, prompt: string) {
+  await page.getByRole("textbox", { name: "Message" }).fill(prompt);
+  await page.getByRole("button", { name: "Send message" }).click();
+}
+
+test("streams and reconnects without duplicates; persists by bot and account", async ({ page, browser, request }) => {
+  await signIn(page);
+  const name = `Reader ${Date.now()}`;
+  await createBot(page, name);
+  const firstBotUrl = page.url();
+  let cut = false;
+  let resumed = false;
+  // Simulate a transport failure after the first complete event. The next
+  // request must carry that cursor and replay without repeating the prompt.
+  await page.route("**/api/bindu/bots/*/runs/*/events?cursor=*", async (route) => {
+    const cursor = route.request().headers()["last-event-id"];
+    if (cut) { if (Number(cursor) > 0) resumed = true; return route.continue(); }
+    cut = true;
+    const response = await route.fetch();
+    const body = await response.text();
+    const first = body.slice(0, body.indexOf("\n\n") + 2);
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: first });
+  });
+  await send(page, "Hello from the fixture");
+  await expect(page.getByTestId("assistant-reply")).toHaveText("Fixture reply: Hello from the fixture");
+  expect(resumed).toBe(true);
+  await page.unroute("**/api/bindu/bots/*/runs/*/events?cursor=*");
+  await page.reload();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("Fixture reply: Hello from the fixture");
+  await createBot(page, `Writer ${Date.now()}`);
+  await expect(page.getByText("Hello from the fixture", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("Fixture reply: Hello from the fixture");
+  const second = await browser.newContext();
+  const bob = await second.newPage();
+  await signIn(bob, "Bob");
+  await bob.goto(firstBotUrl);
+  await expect(bob.getByRole("heading", { name: "Bot not found" })).toBeVisible();
+  const unauthenticated = await request.get(`http://127.0.0.1:3001/api/bindu/bots`);
+  expect(unauthenticated.status()).toBe(401);
+  await second.close();
+});
+
+test("schedule panel, approvals and browser artifacts", async ({ page, request }) => {
+  await signIn(page);
+  const name = `Assistant ${Date.now()}`;
+  await createBot(page, name);
+  await send(page, '/schedule create {"cron":"0 9 * * *","timezone":"Asia/Kolkata","prompt":"Morning brief"}');
+  await page.getByRole("button", { name: `Schedules for ${name}` }).click();
+  const panel = page.getByRole("complementary", { name: "Schedules" });
+  await expect(panel.getByText("Morning brief", { exact: true })).toBeVisible();
+  await panel.getByRole("switch", { name: "Disable Morning brief" }).click();
+  await expect(panel.getByRole("switch", { name: "Enable Morning brief" })).not.toBeChecked();
+  await panel.getByRole("switch", { name: "Enable Morning brief" }).click();
+  await expect(panel.getByRole("switch", { name: "Disable Morning brief" })).toBeChecked();
+  await panel.getByRole("button", { name: "Close schedules" }).click();
+  await send(page, "/approve Write a fixture draft");
+  const approval = page.getByRole("region", { name: "Approval required" });
+  await approval.getByRole("button", { name: "Deny" }).click();
+  await expect(page.getByText("Action denied; nothing was executed.")).toBeVisible();
+  await page.getByRole("button", { name: "Open fixture browser" }).last().click();
+  const opened = page.getByRole("region", { name: "Browser session" }).last();
+  await expect(opened.getByRole("img", { name: "Browser live view" })).toBeVisible();
+  await opened.getByRole("button", { name: "Take control" }).click();
+  await expect(opened.getByText("You have control")).toBeVisible();
+  await opened.getByRole("button", { name: "Sign in to fixture site" }).click();
+  await opened.getByRole("button", { name: "Hand back" }).click();
+  const screenshot = page.waitForResponse((response) => response.url().endsWith("/screenshot") && response.request().method() === "POST");
+  await opened.getByRole("button", { name: "Screenshot" }).click();
+  const artifact = await (await screenshot).json() as { id: string };
+  await expect(opened.getByRole("img", { name: "Browser screenshot" })).toBeVisible();
+  await opened.getByRole("button", { name: "Close browser" }).click();
+  await opened.getByRole("button", { name: "Open replay" }).click();
+  await expect(opened.getByRole("img", { name: "Browser replay frame" })).toBeVisible();
+  const denied = await request.get(`http://127.0.0.1:3001/api/bindu/artifacts/${artifact.id}`, { headers: { Authorization: "Bearer fixture-bob" } });
+  expect(denied.status()).toBe(404);
+  await page.reload();
+  await expect(page.getByRole("img", { name: "Browser screenshot" })).toBeVisible();
+});
+
+test("fixture inbox connection persists, and sign-out protects the conversation route", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, `Connected ${Date.now()}`);
+  const address = page.url();
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Connected accounts" });
+  await panel.getByRole("button", { name: "Connect fixture inbox" }).click();
+  await expect(panel.getByText("fixture-inbox")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await expect(panel.getByText("fixture-inbox")).toBeVisible();
+  await panel.getByRole("button", { name: "Read inbox" }).click();
+  await expect(panel.getByText("fixture-inbox")).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
+  await page.goto(address);
+  await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
+});

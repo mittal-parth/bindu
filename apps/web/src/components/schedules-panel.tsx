@@ -1,0 +1,54 @@
+"use client";
+/** Companion's right-hand schedule panel. Schedule edits happen through chat. */
+import { useEffect, useState } from "react";
+import { CircleCheckIcon, CircleIcon, XIcon } from "lucide-react";
+import { type ApiClient, botPath, patch, message } from "@/lib/api";
+import type { Bot, Schedule } from "@/lib/contracts";
+import { BotAvatar } from "./bot-avatar";
+import { Button } from "./ui/button";
+import { Switch } from "./ui/switch";
+
+export function SchedulesPanel({ api, bot, onClose }: { api: ApiClient; bot: Bot; onClose: () => void }) {
+  const [rows, setRows] = useState<Schedule[]>();
+  const [error, setError] = useState<string>();
+  const [pending, setPending] = useState<string>();
+  const path = `${botPath(bot.id)}/schedules`;
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const data = await api.json<Schedule[]>(path, { signal: controller.signal });
+        if (!controller.signal.aborted) setRows(data);
+      } catch (cause) { if (!controller.signal.aborted) setError(message(cause)); }
+    }
+    void load();
+    const interval = setInterval(() => { if (!pending) void load(); }, 4000);
+    return () => { controller.abort(); clearInterval(interval); };
+  }, [api, path, pending]);
+  async function toggle(row: Schedule, enabled: boolean) {
+    setPending(row.id); setError(undefined);
+    try {
+      const updated = await api.json<Schedule>(`${path}/${encodeURIComponent(row.id)}`, patch({ enabled }));
+      setRows((current) => current?.map((item) => item.id === row.id ? updated : item));
+    } catch (cause) { setError(message(cause)); }
+    finally { setPending(undefined); }
+  }
+  return <aside aria-label="Schedules" className="absolute inset-y-0 right-0 z-10 flex w-full max-w-80 shrink-0 flex-col border-l bg-background shadow-xl md:static md:shadow-none">
+    <div className="flex items-center gap-3 p-4"><BotAvatar id={bot.id} size={48} /><p className="min-w-0 flex-1 truncate font-medium">{bot.name}</p><Button aria-label="Close schedules" size="icon-sm" variant="ghost" onClick={onClose}><XIcon /></Button></div>
+    <h2 className="px-4 py-2 text-sm font-semibold">Schedules</h2>
+    <p className="px-4 pb-3 text-xs text-muted-foreground">Ask your bot in chat to create or edit schedules.</p>
+    {error && <p role="alert" className="px-4 text-sm text-destructive">{error}</p>}
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      {rows === undefined && !error && <p className="p-4 text-sm text-muted-foreground">Loading…</p>}
+      {rows?.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No schedules</p>}
+      <ul>{rows?.map((row) => <li key={row.id} className="flex items-start gap-2 border-t px-4 py-4">
+        {row.enabled ? <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <CircleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+        <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{row.prompt}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{row.enabled ? row.cron : "Paused"} · {row.timezone}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Last result: {row.lastRunId ? <a href={`#run-${row.lastRunId}`} className="underline">View run</a> : "None yet"}</p>
+        </div>
+        <Switch aria-label={`${row.enabled ? "Disable" : "Enable"} ${row.prompt}`} checked={row.enabled} disabled={pending !== undefined} onCheckedChange={(checked) => void toggle(row, checked)} />
+      </li>)}</ul>
+    </div>
+  </aside>;
+}
