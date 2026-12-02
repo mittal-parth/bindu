@@ -3,6 +3,8 @@ import { CronExpressionParser } from "cron-parser";
 import type { ActorCron } from "rivetkit";
 import { z } from "zod";
 import type { Schedule } from "../../../packages/contracts/src/index.js";
+import { describeSchedule, describeTimeZone } from "@bindu/contracts/schedule";
+import { parseDemoSchedule } from "./schedule-language.js";
 import { type OwnerState, validateTimezone } from "./state.js";
 
 export const scheduleInput = z.object({
@@ -102,4 +104,14 @@ export async function scheduleCommand(c: Scheduler, botId: string, prompt: strin
   } catch {
     return "Invalid schedule command. Use /schedule create {\\\"cron\\\":\\\"0 9 * * *\\\",\\\"timezone\\\":\\\"Asia/Kolkata\\\",\\\"prompt\\\":\\\"Morning brief\\\"}.";
   }
+}
+
+
+/** The demo accepts common explicit recurring requests rather than making users type JSON. */
+export async function demoSchedule(c: Scheduler, botId: string, input: string): Promise<string | undefined> {
+  const parsed = parseDemoSchedule(input);
+  if (!parsed) return undefined;
+  if ("question" in parsed) return parsed.question;
+  const created = await createSchedule(c, botId, parsed);
+  return created ? `All set! I’ll do this ${describeSchedule(created.cron).replace(/^At /, "at ")} (${describeTimeZone(created.timezone)}).` : "I couldn’t create that schedule.";
 }

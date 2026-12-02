@@ -6,7 +6,7 @@ import type { Bot, BrowserSession, Artifact } from "../../../packages/contracts/
 import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
 import { decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
 
-import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, scheduleInput } from "./schedules.js";
+import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
 import { runPiTurn } from "./pi.js";
 
@@ -84,7 +84,7 @@ export const owner = actor({
       const approval = decideApproval(c.state, botId, runId, id, approved);
       if (!approval) return null;
       const run = c.state.runs.find((item) => item.id === runId)!;
-      emit(c.state, run.id, { type: "text", text: approved ? "Approved fixture action completed." : "Action denied; nothing was executed." });
+      emit(c.state, run.id, { type: "text", text: approved ? "Approved action completed." : "Action denied; nothing was executed." });
       setStatus(c.state, run, "completed");
       await c.schedule.after(10, "pump");
       return approval;
@@ -118,7 +118,7 @@ export const owner = actor({
           setStatus(c.state, run, "failed");
           return;
         }
-        const schedule = await scheduleCommand(c, run.botId, run.prompt);
+        const schedule = await scheduleCommand(c, run.botId, run.prompt) ?? (engine === "fixture" ? await demoSchedule(c, run.botId, run.prompt) : undefined);
         if (run.status !== "running") return;
         if (schedule !== undefined) {
           emit(c.state, run.id, {type:"text",text:schedule});
@@ -158,7 +158,7 @@ export const owner = actor({
           // The fixture delay is configurable only for repeatable long-run acceptance.
           const fixtureDelay = Number(process.env.BINDU_FIXTURE_STEP_MS ?? 100);
           const stepMs = Number.isSafeInteger(fixtureDelay) && fixtureDelay >= 0 && fixtureDelay <= 65_000 ? fixtureDelay : 100;
-          for (const chunk of ["Fixture reply: ", run.prompt]) {
+          for (const chunk of ["I received your message: ", run.prompt]) {
             await wait(stepMs);
             if (run.status !== "running") return;
             emit(c.state, run.id, { type: "text", text: chunk });

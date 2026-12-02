@@ -69,7 +69,7 @@ test("native actor persists streamed events after HTTP acknowledgment and isolat
   await wait(500); // no HTTP stream or connected client while the work runs
   const all = await events(await request(`${path}/${run.id}/events`));
   expect(all.map(e=>e.type)).toEqual(["status","status","text","text","status"]);
-  expect(all.filter(e=>e.type==="text").map(e=>e.text).join("")).toBe("Fixture reply: hello");
+  expect(all.filter(e=>e.type==="text").map(e=>e.text).join("")).toBe("I received your message: hello");
   expect(await events(await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-alice",all[1].id))).toEqual(all.slice(2));
   expect((await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-bob")).status).toBe(404);
   expect((await request(`${path}/${run.id}/cancel`,"POST",undefined,"fixture-bob")).status).toBe(404);
@@ -92,14 +92,15 @@ test("native approvals reject denial replay and cross-owner decisions", async ()
   expect(final.find(e=>e.type==="text")).toMatchObject({text:"Action denied; nothing was executed."});
 });
 
-test("schedule command and UI toggle use the same native cron registry", async () => {
+test("English schedule request and UI toggle use the same native cron registry", async () => {
   const bot = await parsed<Bot>(await request("bots","POST",{name:"Schedules"}));
   const path = `bots/${bot.id}`;
-  const run = await parsed<Run>(await request(path+"/runs","POST",{prompt:'/schedule create {"cron":"0 9 * * *","timezone":"Asia/Kolkata","prompt":"Morning"}'}));
-  await events(await request(path+`/runs/${run.id}/events`));
+  const run = await parsed<Run>(await request(path+"/runs","POST",{prompt:"Send me a morning brief every day at 9 AM India time."}));
+  const reply = await events(await request(path+`/runs/${run.id}/events`));
+  expect(reply.find(event=>event.type==="text")).toMatchObject({text:expect.stringContaining("09:00 AM")});
   const list = await parsed<Schedule[]>(await request(path+"/schedules"));
   expect(list).toHaveLength(1);
-  expect(list[0]).toMatchObject({enabled:true,timezone:"Asia/Kolkata"});
+  expect(list[0]).toMatchObject({enabled:true,timezone:"Asia/Kolkata",cron:"0 9 * * *",prompt:"Send me a morning brief"});
   const schedulePath = path+`/schedules/${list[0].id}`;
   expect(await parsed(await request(schedulePath,"PATCH",{enabled:false}))).toMatchObject({enabled:false});
   expect(await parsed(await request(schedulePath,"PATCH",{enabled:true}))).toMatchObject({enabled:true});
@@ -140,7 +141,7 @@ test.runIf(process.env.BINDU_TEST_LONG_RUN === "1")("a multi-minute run complete
     const all = await events(await request(`${path}/${run.id}/events`));
     expect(all.map(event=>event.type)).toEqual(["status","status","text","text","status"]);
     expect(all.at(-1)).toMatchObject({type:"status",status:"completed"});
-    expect(all.filter(event=>event.type==="text").map(event=>event.text).join("")).toBe("Fixture reply: Background fixture");
+    expect(all.filter(event=>event.type==="text").map(event=>event.text).join("")).toBe("I received your message: Background fixture");
     expect(await events(await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-alice",all[1].id))).toEqual(all.slice(2));
   } finally { delete process.env.BINDU_FIXTURE_STEP_MS; }
 }, 160_000);
@@ -152,7 +153,7 @@ test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live Pi runtime streams a ti
     const bot=await parsed<Bot>(await request("bots","POST",{name:"Live gate",instructions:"Use the schedule tool only when explicitly requested."}));
     const path=`bots/${bot.id}`;
     const run=await parsed<Run>(await request(path+"/runs","POST",{
-      prompt:"Use the schedule_create tool exactly once to schedule a daily friendly greeting at 09:00 in Asia/Kolkata with prompt \"Say good morning.\" Then say that it is scheduled."
+      prompt:"Please schedule a daily friendly good morning greeting for me at 9 AM Asia/Kolkata time."
     }));
     const all=await events(await request(path+`/runs/${run.id}/events`));
     expect(all.at(-1)).toMatchObject({type:"status",status:"completed"});

@@ -133,6 +133,9 @@ importers:
 
   packages/contracts:
     dependencies:
+      cronstrue:
+        specifier: 3.53.0
+        version: 3.53.0
       open-bot-avatar:
         specifier: 0.5.2
         version: 0.5.2
@@ -2726,6 +2729,9 @@ packages:
   cookie@1.1.1:
     resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
     engines: {node: '>=18'}
+
+  cronstrue@3.53.0:
+    resolution: {integrity: sha512-ho1gMki55Uepp5cdxhtyCp9dObFCqt2Yc44byLUbeas9RsyCm9Ac2QPb+VY3bpWnnMa2KS3jEqRgWTa5bnIj5A==}
 
   cron-parser@5.10.7:
     resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
@@ -7055,6 +7061,8 @@ snapshots:
   convert-source-map@2.0.0: {}
 
   cookie@1.1.1: {}
+
+  cronstrue@3.53.0: {}
 
   cron-parser@5.10.7:
     dependencies:

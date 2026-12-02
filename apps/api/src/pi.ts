@@ -74,7 +74,8 @@ export async function runPiTurn(hooks:PiHooks):Promise<PiOutcome> {
     console.warn("Pi report",report.kind);
   }},context);
   try {
-    const root=await harness.root(context,{agent:{model:{provider:"sarvam",modelId:"glm5.3"},instructions:hooks.bot.instructions,maxTurns:6}});
+    const instructions = hooks.bot.instructions + "\nWhen the user requests recurring work in natural language, use the schedule tools. Ask for missing time or timezone; confirm the friendly recurrence and do not expose cron or tool JSON unless explicitly requested.";
+    const root=await harness.root(context,{agent:{model:{provider:"sarvam",modelId:"glm5.3"},instructions,maxTurns:6}});
     let watch=await root.watch(context);
     let base=hooks.base;
     if(base===undefined){
@@ -84,7 +85,7 @@ export async function runPiTurn(hooks:PiHooks):Promise<PiOutcome> {
       if(live?.run){await watch.stop();await root.abort(context);watch=await root.watch(context);}
       base=Math.max(0,...watch.value.entries.map(entry=>Number(entry.id)));
       await hooks.storeBase(base);
-      await root.configure({instructions:hooks.bot.instructions,maxTurns:6},context);
+      await root.configure({instructions,maxTurns:6},context);
     }
     let emitted=hooks.emitted;
     let divergent=false;
