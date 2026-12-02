@@ -1,6 +1,6 @@
 # Bindu deployment and recovery
 
-This is the planned single-host pilot path. **The local fixture build is not a production release.** The Pi Durable/Sarvam model gate passed with the pinned RivetKit 3.1.1 and Pi 1.7.0 stack (see [runtime gate evidence](../docs/runtime-gate.md)). Public deployment still depends on implementing and proving the AgentCore and Composio providers, confirming AWS region/quotas and storage recovery, and configuring Supabase OAuth. The provider boundary rejects unsupported live browser/tool modes rather than substituting fixture data. No AWS resources, DNS records, or production provider settings are created by CI.
+The single-host AWS pilot uses Pi Durable with Sarvam, AgentCore Browser with private recordings, Composio Gmail, and Supabase OAuth. See the [runtime gate evidence](../docs/runtime-gate.md) and [provider runbook](../packages/providers/README.md) for the live smoke commands. CI verifies the local fixture build. Run the production acceptance checks against the deployed origin and confirm storage recovery before inviting other users.
 
 ## Credential-free local Compose
 
@@ -63,7 +63,7 @@ From the development app, check that a real browser can sign into a dedicated te
      --query 'Stacks[0].Outputs' --output table
    ```
 
-   Use Systems Manager to access the host and transfer a reviewed **clean Git commit** to the host through the authorized repository access path. Verify bootstrap succeeded and `mountpoint /srv/bindu/state` before deploying. Never copy the local `.env` or Git credentials into images.
+   Use Systems Manager to access the host and transfer a reviewed **clean Git commit**. For a private transfer, upload a Git bundle under `bindu/releases/<commit>.bundle` in the private artifact bucket. The host can read this prefix. Verify the bundle checksum, its Git prerequisites, and the checked-out commit before building. Verify bootstrap succeeded and `mountpoint /srv/bindu/state` before deploying. Keep the local `.env` and Git credentials out of the bundle and images.
 4. Prepare the host environment with the stack outputs as arguments (only ARN/names/region, not secret values). Inside the host as administrator:
 
    ```sh
