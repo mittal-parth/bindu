@@ -39,5 +39,22 @@ unset NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SARVAM_API_K
 unset AWS_REGION BINDU_AGENTCORE_BROWSER_IDENTIFIER BINDU_ARTIFACTS_BUCKET RIVET_BUCKET BINDU_LOG_GROUP BINDU_STATE_DIR
 compose=(docker compose --env-file "$config" -f deploy/compose.yaml -f deploy/compose.production.yaml)
 "${compose[@]}" config --quiet
+"${compose[@]}" up --detach --wait --wait-timeout 90 rivet
+# The standalone control plane creates the namespace, but requires the runner pool before registration.
+"${compose[@]}" exec -T rivet sh -s <<'BOOTSTRAP_RIVET'
+set -eu
+pool_url='http://127.0.0.1:6420/pools/default?namespace=default'
+status=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' \
+  --header "Authorization: Bearer $RIVET__AUTH__ADMIN_TOKEN" "$pool_url")
+case "$status" in
+  200) ;;
+  404)
+    curl --fail --silent --show-error --max-time 15 --output /dev/null --request PUT \
+      --header "Authorization: Bearer $RIVET__AUTH__ADMIN_TOKEN" \
+      --header 'Content-Type: application/json' --data '{}' "$pool_url"
+    ;;
+  *) printf 'Rivet runner pool lookup failed (HTTP %s).\n' "$status" >&2; exit 1 ;;
+esac
+BOOTSTRAP_RIVET
 "${compose[@]}" up --build --wait --wait-timeout 180
 printf 'Running reviewed commit %s. Verify DNS, TLS, auth and unattended run before release.\n' "$(git rev-parse HEAD)"
