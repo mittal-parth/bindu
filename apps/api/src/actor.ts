@@ -3,6 +3,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
 import { db } from "rivetkit/db";
 import type { Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
+import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
 import { decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, scheduleInput } from "./schedules.js";
@@ -23,6 +24,7 @@ export const owner = actor({
     c.state.botEngines ??= {};
     c.state.baseByRun ??= {};
     for (const bot of c.state.bots) {
+      bot.avatar ??= { ...defaultAvatar };
       c.state.botEngines[bot.id] ??= c.state.runs.some(run=>run.botId===bot.id) ? "fixture" : configuredEngine();
     }
     for (const run of c.state.runs) {
@@ -39,13 +41,13 @@ export const owner = actor({
   },
   actions: {
     bots: (c) => c.state.bots,
-    createBot: (c, name: string, instructions: string) => {
-      const bot: Bot = { id: randomUUID(), name, instructions, createdAt: new Date().toISOString() };
+    createBot: (c, name: string, instructions: string, avatar?: BotAvatar) => {
+      const bot: Bot = { id: randomUUID(), name, instructions, avatar: avatar ?? { ...defaultAvatar }, createdAt: new Date().toISOString() };
       c.state.bots.push(bot);
       c.state.botEngines[bot.id] = configuredEngine();
       return bot;
     },
-    updateBot: (c, id: string, input: Partial<Pick<Bot, "name" | "instructions">>) => {
+    updateBot: (c, id: string, input: Partial<Pick<Bot, "name" | "instructions" | "avatar">>) => {
       const bot = c.state.bots.find((item) => item.id === id);
       if (!bot) return null;
       Object.assign(bot, input);

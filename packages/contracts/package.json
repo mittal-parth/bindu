@@ -2,8 +2,14 @@
   "name": "@bindu/contracts",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./avatar": "./src/avatar.ts"
+  },
   "scripts": {
-    "typecheck": "tsc --noEmit --strict --skipLibCheck --target ES2022 --module ESNext --moduleResolution bundler src/index.ts"
+    "typecheck": "tsc --noEmit --strict --skipLibCheck --target ES2022 --module ESNext --moduleResolution bundler --resolveJsonModule src/index.ts src/avatar.ts"
+  },
+  "dependencies": {
+    "open-bot-avatar": "0.2.1"
   }
 }

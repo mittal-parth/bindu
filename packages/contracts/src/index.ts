@@ -1,5 +1,6 @@
 /** Shared web/API payloads for the Bindu pilot. */
-export type Bot = { id: string; name: string; instructions: string; createdAt: string };
+import type { BotAvatar } from "./avatar.js";
+export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar };
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
 export type Run = { id: string; botId: string; prompt: string; status: RunStatus; createdAt: string };
 export type Approval = { id: string; runId: string; summary: string; status: "pending" | "approved" | "denied" };

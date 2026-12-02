@@ -6,6 +6,7 @@ import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib
 import type { Approval, Bot, Run } from "@/lib/contracts";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotAvatar } from "./bot-avatar";
+import { defaultAvatar } from "@bindu/contracts/avatar";
 import { BrowserPanel } from "./browser-panel";
 import { ConnectionPanel } from "./connection-panel";
 import { Button } from "./ui/button";
@@ -65,7 +66,7 @@ export function Chat({ api, bot, fixture, onPreview }: { api: ApiClient; bot: Bo
   }
   return <section aria-label={`Chat with ${bot.name}`} className="flex min-w-0 flex-1 flex-col">
     <Conversation className="min-h-0">
-      {runs?.length === 0 ? <ConversationEmptyState icon={<BotAvatar id={bot.id} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
+      {runs?.length === 0 ? <ConversationEmptyState icon={<BotAvatar avatar={bot.avatar ?? defaultAvatar} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
         <ConversationContent className="mx-auto w-full max-w-3xl gap-8 px-4 py-6">
           {runs === undefined && !error && <p className="text-center text-sm text-muted-foreground">Loading conversation…</p>}
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} fixture={fixture} />)}
@@ -119,7 +120,7 @@ function RunCard({ api, bot, run, fixture }: { api: ApiClient; bot: Bot; run: Ru
   return <article id={`run-${run.id}`} className="scroll-mt-4 space-y-4">
     <Message from="user"><MessageContent className="whitespace-pre-wrap break-words">{run.prompt}</MessageContent></Message>
     <div className="flex items-start gap-2.5">
-      <BotAvatar id={bot.id} size={30} />
+      <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={30} mood={terminal ? "idle" : "thinking"} followPointer={terminal} />
       <div className="min-w-0 flex-1 space-y-3">
         <div className="flex items-baseline gap-2"><span className="text-sm font-semibold">{bot.name}</span><time dateTime={run.createdAt} className="text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>
         {text && <Message from="assistant"><MessageContent className="max-w-full whitespace-pre-wrap break-words" data-testid="assistant-reply">{text}</MessageContent></Message>}

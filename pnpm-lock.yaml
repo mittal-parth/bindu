@@ -84,6 +84,9 @@ importers:
       next:
         specifier: 16.4.5
         version: 16.4.5(@babel/core@7.29.16(supports-color@8.1.1))(@opentelemetry/api@1.9.0)(@playwright/test@1.65.2)(@types/node@24.10.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      open-bot-avatar:
+        specifier: 0.2.1
+        version: 0.2.1
       radix-ui:
         specifier: 1.8.1
         version: 1.8.1(@types/react-dom@19.2.3(@types/react@19.2.7))(@types/react@19.2.7)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -128,7 +131,11 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
-  packages/contracts: {}
+  packages/contracts:
+    dependencies:
+      open-bot-avatar:
+        specifier: 0.2.1
+        version: 0.2.1
 
   packages/providers:
     dependencies:
@@ -3818,6 +3825,9 @@ packages:
 
   once@1.4.0:
     resolution: {integrity: sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w==}
+
+  open-bot-avatar@0.2.1:
+    resolution: {integrity: sha512-J0SBBtSt0sIIbuUeekkdURJcS1O5k/en7zlYrGzfX8HXPv7zR4mArl3Dqipt3RIez0LXvAXiP9uN7n1tcwrlcw==}
 
   openai@7.59.0:
     resolution: {integrity: sha512-wPYKJkLPFEdNJ2tThSg4jE1Ptsv4X3u8g8LIvu0Qz/UIhsKeCzl73rl48PtQsDVrJL/ku0liXOsbyd2TsRsPJw==}
@@ -8248,6 +8258,8 @@ snapshots:
     dependencies:
       wrappy: 1.0.2
     optional: true
+
+  open-bot-avatar@0.2.1: {}
 
   openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.1(bufferutil@4.2.0))(zod@4.1.13):
     optionalDependencies:

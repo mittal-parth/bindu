@@ -46,6 +46,19 @@ const events = async (response: Response) => {
   return (await response.text()).split("\n").filter(line=>line.startsWith("data: ")).map(line=>JSON.parse(line.slice(6)) as RunEvent);
 };
 
+test("bot avatar presets persist and reject invalid or cross-owner edits", async () => {
+  const avatar = {shape:"cat",color:"#ec4899"};
+  const bot = await parsed<Bot>(await request("bots","POST",{name:"Avatar test",instructions:"Keep these instructions",avatar}));
+  expect(bot.avatar).toEqual(avatar);
+  const changed = {shape:"rocket",color:"#1f7cf2"};
+  expect((await request(`bots/${bot.id}`,"PATCH",{avatar:changed},"fixture-bob")).status).toBe(404);
+  expect((await request(`bots/${bot.id}`,"PATCH",{avatar:{shape:"unsupported",color:"#1f7cf2"}})).status).toBe(400);
+  expect((await request(`bots/${bot.id}`,"PATCH",{avatar:{shape:"cat",color:"#ffffff"}})).status).toBe(400);
+  expect(await parsed<Bot>(await request(`bots/${bot.id}`,"PATCH",{avatar:changed}))).toMatchObject({avatar:changed,instructions:"Keep these instructions"});
+  const bots = await parsed<Bot[]>(await request("bots"));
+  expect(bots.find(item=>item.id===bot.id)?.avatar).toEqual(changed);
+});
+
 test("native actor persists streamed events after HTTP acknowledgment and isolates users", async () => {
   const bot = await parsed<Bot>(await request("bots","POST",{name:"Integration",instructions:""}));
   const path = `bots/${bot.id}/runs`;

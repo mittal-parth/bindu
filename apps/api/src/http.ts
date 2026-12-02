@@ -3,11 +3,21 @@ import { setTimeout as wait } from "node:timers/promises";
 import { z } from "zod";
 import type { registry } from "./actor.js";
 import type { BrowserSession, Artifact } from "@bindu/contracts";
+import { parseAvatar } from "@bindu/contracts/avatar";
 import { verifyOwner } from "./auth.js";
 import { terminal } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 
-const botInput = z.object({ name: z.string().trim().min(1).max(120), instructions: z.string().max(20_000).default("") }).strict();
+const avatarInput = z.object({ shape: z.string(), color: z.string() }).strict().transform((input, ctx) => {
+  const avatar = parseAvatar(input.shape, input.color);
+  if (!avatar) {
+    ctx.addIssue({code:"custom", message:"Unknown avatar preset"});
+    return z.NEVER;
+  }
+  return avatar;
+});
+const botFields = z.object({ avatar: avatarInput.optional(), name: z.string().trim().min(1).max(120), instructions: z.string().max(20_000) }).strict();
+const botInput = botFields.extend({instructions:botFields.shape.instructions.default("")});
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
 const notFound = () => json({ error: "Not found" }, 404);
 const body = async <T>(request: Request, schema: z.ZodType<T>) => schema.parse(await request.json());
@@ -102,11 +112,11 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
           if (method === "GET") return json(await owner.bots());
           if (method === "POST") {
             const input = await body(request, botInput);
-            return json(await owner.createBot(input.name, input.instructions), 201);
+            return json(await owner.createBot(input.name, input.instructions, input.avatar), 201);
           }
         }
         if (path.length === 2 && method === "PATCH") {
-          return respond(await owner.updateBot(botId, await body(request, botInput.partial())));
+          return respond(await owner.updateBot(botId, await body(request, botFields.partial())));
         }
         if (sub === "runs") {
           if (path.length === 3) {
