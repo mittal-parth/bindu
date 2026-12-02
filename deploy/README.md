@@ -63,7 +63,16 @@ From the development app, check that a real browser can sign into a dedicated te
      --query 'Stacks[0].Outputs' --output table
    ```
 
-   Use Systems Manager to access the host and transfer a reviewed **clean Git commit**. For a private transfer, upload a Git bundle under `bindu/releases/<commit>.bundle` in the private artifact bucket. The host can read this prefix. Verify the bundle checksum, its Git prerequisites, and the checked-out commit before building. Verify bootstrap succeeded and `mountpoint /srv/bindu/state` before deploying. Keep the local `.env` and Git credentials out of the bundle and images.
+   Publish a GitHub Release for the reviewed commit. Use a prerelease during production acceptance. Record the release tag and full commit SHA, then use Systems Manager to access the host. In the Bindu checkout, fetch the release tag from the configured GitHub origin and confirm that it resolves to the recorded commit before building.
+
+   ```sh
+   git fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"
+   test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$RELEASE_SHA"
+   git checkout --detach "$RELEASE_SHA"
+   mountpoint /srv/bindu/state
+   ```
+
+   Keep the local `.env` and Git credentials out of the build context.
 4. Prepare the host environment with the stack outputs as arguments (only ARN/names/region, not secret values). Inside the host as administrator:
 
    ```sh

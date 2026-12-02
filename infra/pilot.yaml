@@ -291,10 +291,6 @@ Resources:
               - Effect: Allow
                 Action: [s3:ListBucket, s3:GetBucketLocation]
                 Resource: [!GetAtt RivetObjects.Arn, !GetAtt Artifacts.Arn]
-              # Production source bundles are uploaded separately by the deployer.
-              - Effect: Allow
-                Action: s3:GetObject
-                Resource: !Sub '${Artifacts.Arn}/bindu/releases/*'
               - Effect: Allow
                 Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
                 Resource:
