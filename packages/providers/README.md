@@ -42,11 +42,35 @@ A single backend process owns the fixture's active session locks and connection 
 
 Draft creation is the only mutation; it requires a positive explicit approval. The simulated mutation and receipt are committed in one local write, which is not a substitute for reconciling ambiguous external service writes. A repeated operation ID cannot create another draft. Revocation makes earlier pending approvals stale.
 
-## Live acceptance gates
+## Native AgentCore Browser
 
-- **AgentCore:** blocked pending a staging role, AWS endpoint access, Browser tool ID and encrypted private recording bucket. Before enabling `BINDU_BROWSER_PROVIDER=agentcore`, verify actual start/stop, owner-only short-lived Live View URL, exclusive profile use, sign-in takeover, explicit profile save/reload, screenshot and actual recording replay against staging. Document cleanup, expiration, cross-user isolation and the IAM policy. This build returns 503 for non-local mode instead of silently substituting the fixture.
+Set `BINDU_BROWSER_PROVIDER=agentcore` and configure `AWS_REGION`,
+`BINDU_AGENTCORE_BROWSER_IDENTIFIER`, and `BINDU_ARTIFACTS_BUCKET`. The
+single-host adapter persists owner metadata and profile leases on the state
+volume. It signs AWS automation connections server-side and grants a 60-second
+DCV Live View URL to the authenticated owner after automation is paused. Close
+or hand-back explicitly saves the profile. AWS enforces the 15-minute session
+limit while the API is down. The displayed snapshot during bot control is read
+through the same authenticated API as other browser commands.
 
-No live external resources or external account mutations were performed by these checks.
+Private screenshots are under `bindu/artifacts/`, and AWS writes native rrweb
+recording batches under `bindu/recordings/`. The authenticated artifact route
+lists and serves only the owning run's batches. Its playback view filters out
+network and console plugin events before rendering captured screen changes in
+an isolated iframe. Raw gzip parts remain downloadable through the same owner
+check.
+
+With the deployed Browser ID and bucket in the environment, an authorized AWS
+role can run the repeatable native smoke below. It uses two short sessions,
+creates and deletes only its exact synthetic profile, and leaves its private
+recording and screenshot as test evidence.
+
+```sh
+BINDU_AGENTCORE_SMOKE=1 pnpm --filter @bindu/providers exec tsx src/agentcore-live.smoke.ts
+```
+
+Verify interactive DCV input and owner playback through the deployed app as
+part of live acceptance.
 
 ## Gmail via Composio
 

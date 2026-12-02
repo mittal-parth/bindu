@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    "public/nice-dcv-web-client-sdk/**",
+    "public/recording-player/vendor/**",
   ]),
 ]);
 

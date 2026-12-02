@@ -20,4 +20,4 @@ export async function proxy(request: NextRequest) {
   try { await supabase.auth.getClaims(); } catch { /* Pages handle signed-out state. */ }
   return response;
 }
-export const config = { matcher: ["/((?!api/|auth/|_next/|favicon.ico).*)"] };
+export const config = { matcher: ["/((?!api/|auth/|_next/|nice-dcv-web-client-sdk/|recording-player/|favicon.ico).*)"] };
