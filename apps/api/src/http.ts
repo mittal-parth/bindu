@@ -8,8 +8,8 @@ import { verifyOwner } from "./auth.js";
 import { terminal } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 
-const avatarInput = z.object({ shape: z.string(), color: z.string() }).strict().transform((input, ctx) => {
-  const avatar = parseAvatar(input.shape, input.color);
+const avatarInput = z.object({ shape: z.string(), color: z.string(), material: z.string().optional() }).strict().transform((input, ctx) => {
+  const avatar = parseAvatar(input.shape, input.color, input.material);
   if (!avatar) {
     ctx.addIssue({code:"custom", message:"Unknown avatar preset"});
     return z.NEVER;

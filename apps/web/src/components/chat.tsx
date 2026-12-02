@@ -120,14 +120,14 @@ function RunCard({ api, bot, run, fixture }: { api: ApiClient; bot: Bot; run: Ru
   return <article id={`run-${run.id}`} className="scroll-mt-4 space-y-4">
     <Message from="user"><MessageContent className="whitespace-pre-wrap break-words">{run.prompt}</MessageContent></Message>
     <div className="flex items-start gap-2.5">
-      <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={30} mood={terminal ? "idle" : "thinking"} followPointer={terminal} />
+      <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={30} state={terminal ? "idle" : currentStatus === "waiting" ? "waiting" : currentStatus === "running" && text ? "working" : "thinking"} />
       <div className="min-w-0 flex-1 space-y-3">
         <div className="flex items-baseline gap-2"><span className="text-sm font-semibold">{bot.name}</span><time dateTime={run.createdAt} className="text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>
         {text && <Message from="assistant"><MessageContent className="max-w-full whitespace-pre-wrap break-words" data-testid="assistant-reply">{text}</MessageContent></Message>}
         {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}
         {(fixture || browserEvents.length > 0 || artifacts.length > 0) && <BrowserPanel key={run.id} api={api} run={run} initialSession={browserEvents.at(-1)} initialArtifacts={artifacts} fixture={fixture} />}
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {!terminal && <><span className="turn-status-dot" /><span>{currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Queued" : "Working…"}</span><Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button></>}
+          {!terminal && <><span className="turn-status-dot" /><span>{currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Queued" : text ? "Working…" : "Thinking…"}</span><Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button></>}
           {terminal && currentStatus !== "completed" && <span className="capitalize">{currentStatus}</span>}
           {connection === "reconnecting" && <span>Reconnecting…</span>}
           {connection === "connecting" && terminal && !text && <span>Loading reply…</span>}

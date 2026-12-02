@@ -25,6 +25,7 @@ export const owner = actor({
     c.state.baseByRun ??= {};
     for (const bot of c.state.bots) {
       bot.avatar ??= { ...defaultAvatar };
+      bot.avatar.material ??= "flat";
       c.state.botEngines[bot.id] ??= c.state.runs.some(run=>run.botId===bot.id) ? "fixture" : configuredEngine();
     }
     for (const run of c.state.runs) {

@@ -9,7 +9,7 @@ live-provider and public-deployment work in [PLAN.md](../PLAN.md).
 | 1.2 Harness and scheduler | Pi Durable 1.7.0 and RivetKit 3.1.1 selected; live Sarvam tool turn, Actor-backed recovery after SIGKILL, per-bot conversational context and native unattended recurrence verified. See [runtime evidence](runtime-gate.md). |
 | 1.3 Local Chromium | Actual fixture-site sign-in, exclusive profile access, takeover/hand-back, saved profile, screenshot and replay verified. |
 | 1.4 AgentCore gate | **Not run.** AWS staging role, private recording storage and a native adapter are required. |
-| 2.1 Web and durable runs | Bot creation/settings with Companion’s animated avatar presets and persisted color/shape selection, persisted transcript, streamed events, reconnect, cancellation and ownership checks implemented. A 124-second fixture turn completed with no client or SSE subscriber after the initial acknowledgment, then replayed ordered events on reconnect. Terminal entry point retired after browser tests passed. |
+| 2.1 Web and durable runs | Bot creation/settings with Companion’s animated avatar presets and persisted color/shape/material selection, persisted transcript, streamed events, reconnect, cancellation and ownership checks implemented. A 124-second fixture turn completed with no client or SSE subscriber after the initial acknowledgment, then replayed ordered events on reconnect. Terminal entry point retired after browser tests passed. |
 | 2.2 Scheduled runs | Native cron, timezone validation, schedule tools and enable toggle implemented; unattended delivery and duplicate occurrence prevention verified. Actor cold-sleep latency has not been measured. |
 | 2.3 Connections and approvals | Private fixture account state and approval-gated, deduplicated draft operations tested; connected-account panel and approval UI tested. Native Composio account connection and bot tool integration remain open. |
 | 2.4 Browser product | Local fixture controls, saved profile, owner-only artifacts and stale-session handling tested. Live AgentCore takeover and recording playback remain open. |
@@ -30,9 +30,9 @@ The integrated local suite passed:
   model check is explicitly opt-in.
 - 4 Playwright tests against the production web build and native fixture API,
   including streaming disconnect/reconnect, schedule toggle, approval denial,
-  browser takeover and artifacts, account switching and sign-out, plus avatar creation/edit, persistence across reload and changing thinking-animation frames.
+  browser takeover and artifacts, account switching and sign-out, plus avatar creation/edit, persistence across reload, pointer-driven frame changes for all three materials, and thinking/working/waiting/idle run-state transitions.
 - Native avatar API integration verifies preset validation, cross-user denial,
-  and preservation of instructions on avatar-only updates.
+  and preservation of instructions on avatar-only updates. Legacy avatars default to flat; materials use open-bot-avatar 0.5.2 with the library’s WebGL2 canvas renderer (flat fallback where unavailable).
 - 3 deployment secret-preparation tests, CloudFormation lint in ap-south-1,
   Compose configuration validation, and Caddy route validation.
 - A clean Pi-integrated container build and full Caddy/Compose smoke passed

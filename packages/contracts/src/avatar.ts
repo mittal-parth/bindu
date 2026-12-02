@@ -81,16 +81,25 @@ export const avatarShapes = avatarDefinitions.map((definition) => ({
 
 export type AvatarShape = (typeof avatarShapes)[number]["id"];
 
-/** The shape and color stored for one bot. */
+export const avatarMaterials = [
+  { id: "flat", name: "Flat" },
+  { id: "fluffy", name: "Fluffy" },
+  { id: "glass", name: "Glass" },
+] as const;
+export type AvatarMaterial = (typeof avatarMaterials)[number]["id"];
+
+/** The shape, color, and optional finish stored for one bot. Older bots default to flat. */
 export type BotAvatar = {
   shape: AvatarShape;
   color: AvatarColor;
+  material?: AvatarMaterial;
 };
 
 /** What a new bot wears before anyone picks: the first starter, in blue. */
 export const defaultAvatar: BotAvatar = {
   shape: "controller",
   color: "#1f7cf2",
+  material: "flat",
 };
 
 /** The definition the renderer mounts for a stored shape. */
@@ -109,11 +118,13 @@ export function avatarDefinition(shape: AvatarShape): AvatarDefinition {
 export function parseAvatar(
   shape: string,
   color: string,
+  material: string = "flat",
 ): BotAvatar | undefined {
   const knownShape = avatarShapes.find((item) => item.id === shape);
   const knownColor = avatarColors.find(
     (item) => item.value === color.toLowerCase(),
   );
-  if (knownShape === undefined || knownColor === undefined) return undefined;
-  return { shape: knownShape.id, color: knownColor.value };
+  const knownMaterial = avatarMaterials.find((item) => item.id === material);
+  if (!knownShape || !knownColor || !knownMaterial) return undefined;
+  return { shape: knownShape.id, color: knownColor.value, material: knownMaterial.id };
 }

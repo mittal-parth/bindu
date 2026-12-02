@@ -29,7 +29,7 @@ export default defineConfig({
       url: "http://127.0.0.1:3001/health",
       timeout: 60_000,
       reuseExistingServer: false,
-      env: { ...env, BINDU_API_PORT: "3001", RIVETKIT_STORAGE_PATH: join(storage, "rivet"), BINDU_PROVIDER_DATA_DIR: join(storage, "providers"), ...(chromium ? { BINDU_CHROMIUM_PATH: chromium } : {}) },
+      env: { ...env, BINDU_API_PORT: "3001", BINDU_FIXTURE_STEP_MS: "1000", RIVETKIT_STORAGE_PATH: join(storage, "rivet"), BINDU_PROVIDER_DATA_DIR: join(storage, "providers"), ...(chromium ? { BINDU_CHROMIUM_PATH: chromium } : {}) },
     },
     {
       command: "node node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3010",

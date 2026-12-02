@@ -10,6 +10,6 @@
     "typecheck": "tsc --noEmit --strict --skipLibCheck --target ES2022 --module ESNext --moduleResolution bundler --resolveJsonModule src/index.ts src/avatar.ts"
   },
   "dependencies": {
-    "open-bot-avatar": "0.2.1"
+    "open-bot-avatar": "0.5.2"
   }
 }

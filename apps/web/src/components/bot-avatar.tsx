@@ -1,12 +1,15 @@
 "use client";
 
 /**
- * A bot's preset avatar, and the color and shape rows used to pick one.
+ * A bot’s preset avatar, with material, color and shape choices.
  * Each picture is an open-bot-avatar object mounted live: it has volume,
  * blinks, and looks toward the pointer. The same rows appear when a bot is
  * created and when its avatar is changed.
  */
 import { cn } from "cn";
+import { fluffy } from "open-bot-avatar/materials/fluffy";
+import { glass } from "open-bot-avatar/materials/glass";
+import type { AvatarState } from "open-bot-avatar";
 import { useEffect, useRef } from "react";
 import {
   mountAvatar,
@@ -17,8 +20,12 @@ import {
   avatarColors,
   avatarDefinition,
   avatarShapes,
+  avatarMaterials,
+  type AvatarMaterial,
   type BotAvatar,
 } from "@bindu/contracts/avatar";
+
+const materials = { flat: "flat", fluffy, glass } as const;
 
 /**
  * The picture of one bot, for the sidebar, the header, the picker, and a reply
@@ -29,15 +36,19 @@ export function BotAvatar({
   avatar,
   size,
   className,
-  mood,
+  state = "idle",
+  mood = "neutral",
   followPointer = true,
+  still = false,
   lookAt,
 }: {
   avatar: BotAvatar;
   size: number;
   className?: string;
+  state?: AvatarState;
   mood?: AvatarOptions["mood"];
   followPointer?: boolean;
+  still?: boolean;
   lookAt?: { x: number; y: number } | null;
 }) {
   return (
@@ -45,10 +56,14 @@ export function BotAvatar({
       className={className}
       color={avatar.color}
       data-color={avatar.color}
-      data-mood={mood}
+      data-state={state}
+      data-material={avatar.material ?? "flat"}
+      material={materials[avatar.material ?? "flat"]}
+      state={state}
       data-shape={avatar.shape}
       definition={avatarDefinition(avatar.shape)}
       followPointer={followPointer}
+      still={still}
       label=""
       lookAt={lookAt}
       mood={mood}
@@ -58,8 +73,8 @@ export function BotAvatar({
 }
 
 /**
- * The color row, then the shape row, with the current picture above them.
- * Choosing either updates the picture. Nothing here is generated or uploaded.
+ * The material, color and shape rows with the live picture above them.
+ * Choosing any of them updates the picture. Nothing here is generated or uploaded.
  */
 export function AvatarPicker({
   avatar,
@@ -73,8 +88,25 @@ export function AvatarPicker({
   previewSize?: number;
 }) {
   return (
-    <div className="flex flex-col items-center gap-4">
-      <BotAvatar avatar={avatar} size={previewSize} />
+    <div className="flex flex-col items-center gap-3">
+      <div data-testid="avatar-preview"><BotAvatar avatar={avatar} size={previewSize} /></div>
+      <div aria-label="Material" role="radiogroup" className="flex justify-center gap-2">
+        {avatarMaterials.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="radio"
+            aria-label={item.name}
+            aria-checked={(avatar.material ?? "flat") === item.id}
+            disabled={disabled}
+            onClick={() => onChange({ ...avatar, material: item.id })}
+            className={cn("flex min-w-20 flex-col items-center rounded-lg border px-2 py-1 text-xs hover:bg-muted", (avatar.material ?? "flat") === item.id && "ring-2 ring-ring ring-offset-1")}
+          >
+            <BotAvatar avatar={{ ...avatar, material: item.id }} size={38} still />
+            <span>{item.name}</span>
+          </button>
+        ))}
+      </div>
       <div
         aria-label="Color"
         className="flex flex-wrap justify-center gap-2.5"
@@ -126,7 +158,8 @@ export function AvatarPicker({
             >
               <BotAvatar
                 avatar={{ shape: shape.id, color: avatar.color }}
-                size={40}
+                size={34}
+                still
               />
             </button>
           );
@@ -145,11 +178,15 @@ function LiveAvatar({
   className,
   "data-shape": dataShape,
   "data-color": dataColor,
-  "data-mood": dataMood,
+  "data-state": dataState,
+  "data-material": dataMaterial,
   definition,
   color,
   followPointer,
+  still,
   label,
+  material,
+  state,
   mood,
   lookAt,
 }: AvatarOptions & {
@@ -157,7 +194,8 @@ function LiveAvatar({
   className?: string;
   "data-shape": string;
   "data-color": string;
-  "data-mood"?: string;
+  "data-state": AvatarState;
+  "data-material": AvatarMaterial;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const mounted = useRef<MountedAvatar | null>(null);
@@ -165,13 +203,16 @@ function LiveAvatar({
   useEffect(() => {
     const element = host.current;
     if (element === null) return;
-    // A new picture replaces the mounted one. A mood or a look updates the
+    // A new picture replaces the mounted one. A state, mood or look updates the
     // one already on screen, so a glance does not restart the blink.
     const avatar = mountAvatar(element, {
       definition,
       color,
       followPointer,
+      still,
       label,
+      material,
+      state,
       ...(mood !== undefined ? { mood } : {}),
       ...(lookAt !== undefined ? { lookAt } : {}),
     });
@@ -180,23 +221,24 @@ function LiveAvatar({
       avatar.destroy();
       mounted.current = null;
     };
-    // mood and lookAt are applied by the effect below.
+    // State, mood and lookAt are applied by the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [definition, color, followPointer, label]);
+  }, [definition, color, followPointer, still, label, material]);
 
   useEffect(() => {
-    if (mood === undefined && lookAt === undefined) return;
     mounted.current?.update({
+      state,
       ...(mood !== undefined ? { mood } : {}),
       ...(lookAt !== undefined ? { lookAt } : {}),
     });
-  }, [mood, lookAt]);
+  }, [state, mood, lookAt]);
 
   return (
     <div
       className={cn("inline-block shrink-0", className)}
       data-color={dataColor}
-      data-mood={dataMood}
+      data-state={dataState}
+      data-material={dataMaterial}
       data-shape={dataShape}
       ref={host}
       style={{ width: size, height: size }}

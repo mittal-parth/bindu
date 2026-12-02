@@ -124,7 +124,8 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
 });
 
-test("animated avatar picker, settings persistence and thinking mood", async ({ page }) => {
+test("animated avatar materials, persistence, pointer gaze and run states", async ({ page }) => {
+  test.setTimeout(120_000); // Software WebGL can be slower than a user’s GPU.
   await signIn(page);
   const name = "Research assistant";
   const nav = page.getByRole("navigation", { name: "Bots" });
@@ -134,34 +135,56 @@ test("animated avatar picker, settings persistence and thinking mood", async ({ 
   await dialog.getByLabel("Instructions", {exact:false}).fill("Summarize information clearly and cite sources.");
   await dialog.getByRole("radio", {name:"Pink",exact:true}).click();
   await dialog.getByRole("radio", {name:"Cat",exact:true}).click();
-  await expect(dialog.getByRole("radio", {name:"Cat",exact:true})).toBeChecked();
-  await expect(dialog.locator('[data-shape="cat"][data-color="#ec4899"]').first().locator("canvas, svg").first()).toBeVisible();
+  const preview = dialog.getByTestId("avatar-preview");
+  const frame = () => preview.locator("canvas, svg").first().evaluate((element) => element instanceof HTMLCanvasElement ? element.toDataURL() : element.outerHTML);
+  // Reduced motion removes idle bobbing, making the change from pointer gaze observable.
+  async function checkPointer() {
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.mouse.move(450,100);
+    await page.waitForTimeout(120); // Allow the material to paint the first gaze.
+    const firstFrame = await frame();
+    await page.mouse.move(800,100);
+    await expect.poll(frame).not.toBe(firstFrame);
+    await page.emulateMedia({reducedMotion:"no-preference"});
+  }
+  await checkPointer();
+  await dialog.getByRole("radio", {name:"Fluffy",exact:true}).click();
+  await expect(dialog.getByRole("radio", {name:"Fluffy",exact:true})).toBeChecked();
+  await expect(preview.locator('[data-shape="cat"][data-material="fluffy"] canvas')).toBeVisible();
+  await checkPointer();
   await capture(page,"avatar-create.png");
   await dialog.getByRole("button",{name:"Create bot",exact:true}).click();
   await expect(page.getByRole("heading",{name,exact:true})).toBeVisible();
-  await expect(nav.getByRole("link",{name:new RegExp(name)}).locator('[data-shape="cat"][data-color="#ec4899"]')).toBeVisible();
-  await createBot(page, "Daily planner");
+  await expect(nav.getByRole("link",{name:new RegExp(name)}).locator('[data-shape="cat"][data-material="fluffy"]')).toBeVisible();
+  await createBot(page,"Daily planner");
   await nav.getByRole("link",{name:new RegExp(name)}).click();
   await expect(page.getByRole("heading",{name,exact:true})).toBeVisible();
   await capture(page,"avatar-picker.png");
   await page.getByRole("button",{name:"Bot settings"}).click();
   await expect(dialog.getByRole("radio",{name:"Cat",exact:true})).toBeChecked();
   await expect(dialog.getByRole("radio",{name:"Pink",exact:true})).toBeChecked();
+  await expect(dialog.getByRole("radio",{name:"Fluffy",exact:true})).toBeChecked();
   await dialog.getByRole("radio",{name:"Teal",exact:true}).click();
   await dialog.getByRole("radio",{name:"Rocket",exact:true}).click();
+  await dialog.getByRole("radio",{name:"Glass",exact:true}).click();
+  await expect(preview.locator('[data-shape="rocket"][data-material="glass"] canvas')).toBeVisible();
+  await checkPointer();
   await capture(page,"avatar-editor.png");
   await dialog.getByRole("button",{name:"Save settings",exact:true}).click();
   await page.reload();
-  await expect(nav.getByRole("link",{name:new RegExp(name)}).locator('[data-shape="rocket"][data-color="#14b3a5"]')).toBeVisible();
+  await expect(nav.getByRole("link",{name:new RegExp(name)}).locator('[data-shape="rocket"][data-color="#14b3a5"][data-material="glass"]')).toBeVisible();
+  await send(page,"Hello from the fixture");
+  const thinking = page.locator('[data-shape="rocket"][data-state="thinking"][data-material="glass"]').locator("canvas, svg").first();
+  await expect(thinking).toBeVisible();
+  await capture(page,"avatar-thinking.png");
+  const working = page.locator('[data-shape="rocket"][data-state="working"][data-material="glass"]').locator("canvas, svg").first();
+  await expect(working).toBeVisible();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("Fixture reply: Hello from the fixture");
+  await expect(page.locator('article [data-shape="rocket"][data-state="idle"]')).toBeVisible();
   await send(page,"/approve Review the fixture draft");
   const approval=page.getByRole("region",{name:"Approval required"});
   await expect(approval).toBeVisible();
-  await expect(page.locator('[data-shape="rocket"][data-mood="thinking"]').locator("canvas, svg").first()).toBeVisible();
-  const thinking = page.locator('[data-shape="rocket"][data-mood="thinking"]').locator("canvas, svg").first();
-  const frame = () => thinking.evaluate((element) => element instanceof HTMLCanvasElement ? element.toDataURL() : element.outerHTML);
-  const firstFrame = await frame();
-  await expect.poll(frame).not.toBe(firstFrame);
-  await capture(page,"avatar-thinking.png");
+  await expect(page.locator('[data-shape="rocket"][data-state="waiting"]')).toBeVisible();
   await approval.getByRole("button",{name:"Deny"}).click();
-  await expect(page.locator('[data-shape="rocket"][data-mood="idle"]')).toBeVisible();
+  await expect(page.locator('[data-shape="rocket"][data-state="waiting"]')).toHaveCount(0);
 });

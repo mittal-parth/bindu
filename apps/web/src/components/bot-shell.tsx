@@ -117,7 +117,7 @@ function BotForm({ existing, onSave, onClose }: { existing?: Bot; onSave: (name:
     <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-lg">
       <DialogHeader><DialogTitle>{existing ? "Bot settings" : "New bot"}</DialogTitle><DialogDescription>Choose an avatar, name and optional instructions.</DialogDescription></DialogHeader>
       <form className="grid gap-3" onSubmit={submit}>
-        <AvatarPicker avatar={avatar} onChange={setAvatar} disabled={busy} previewSize={104} />
+        <AvatarPicker avatar={avatar} onChange={setAvatar} disabled={busy} previewSize={96} />
         <label htmlFor="bot-name" className="font-medium">Name</label><Input id="bot-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
         <label htmlFor="bot-instructions" className="font-medium">Instructions <span className="text-muted-foreground font-normal">(optional)</span></label><Textarea id="bot-instructions" value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={20000} placeholder="How should your bot help?" />
         {error && <p role="alert" className="text-destructive">{error}</p>}
