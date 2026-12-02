@@ -2,21 +2,25 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
 import { db } from "rivetkit/db";
-import type { Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
+import type { Approval, Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
 import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
 import { decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
 import { runPiTurn } from "./pi.js";
+import { configuredGmailConnections, ProviderError } from "@bindu/providers";
 
 const configuredEngine = () => process.env.BINDU_MODEL_PROVIDER === "sarvam" ? "sarvam" : "fixture";
 type ScheduleInput = z.infer<typeof scheduleInput>;
 
+const gmailError = (error: unknown) => error instanceof ProviderError ? error.message : "Gmail is unavailable.";
+const draftPending = "The draft is waiting for the user's approval in Bindu.";
+
 export const owner = actor({
   state: newOwnerState(),
   db: db(),
-  vars: { activeBots: {} as Record<string,true> },
+  vars: { activeBots: {} as Record<string,true>, decidingRuns: {} as Record<string,true> },
   options: { actionTimeout: 180_000 },
   onWake: async (c) => {
     // Migrate fixture actors created prior to harness selection without changing
@@ -74,16 +78,51 @@ export const owner = actor({
     events: (c, botId: string, runId: string, cursor: number) => readEvents(c.state, botId, runId, cursor),
     cancel: async (c, botId: string, runId: string) => {
       const run = c.state.runs.find((item) => item.botId === botId && item.id === runId);
-      if (!run || terminal(run.status)) return null;
+      if (!run || terminal(run.status) || c.vars.decidingRuns[runId]) return null;
       setStatus(c.state, run, "cancelled");
       c.log.info({msg:"Run ended",runId:run.id,status:"cancelled"});
       await c.schedule.after(10, "pump");
       return run;
     },
     decide: async (c, botId: string, runId: string, id: string, approved: boolean) => {
+      const run = c.state.runs.find(item => item.id === runId && item.botId === botId);
+      if (!run || run.status !== "waiting" || c.vars.decidingRuns[runId]) return null;
+      if (c.state.gmailApprovalIds?.[id]) {
+        const pending = c.state.approvals.find(item => item.id === id && item.runId === runId && item.status === "pending");
+        const gmail = configuredGmailConnections();
+        if (!pending || !gmail) return null;
+        c.vars.decidingRuns[runId] = true;
+        try {
+          const result = await gmail.respondApproval(c.key[0], id, approved ? "approve" : "deny", runId);
+          pending.status = result.status;
+          emit(c.state, run.id, { type: "approval", approval: { ...pending } });
+          switch (result.status) {
+            case "approved":
+              emit(c.state, run.id, {type:"text", text:"\nDraft created in Gmail."});
+              setStatus(c.state, run, "completed");
+              break;
+            case "denied":
+              emit(c.state, run.id, {type:"text", text:"\nDraft denied."});
+              setStatus(c.state, run, "completed");
+              break;
+            case "stale":
+              emit(c.state, run.id, {type:"error", message:"Gmail was disconnected. Reconnect Gmail and request a new draft."});
+              setStatus(c.state, run, "interrupted");
+              break;
+            case "uncertain":
+              emit(c.state, run.id, {type:"error", message:"Gmail did not confirm the result. Check Gmail Drafts before requesting another."});
+              setStatus(c.state, run, "interrupted");
+              break;
+          }
+          await c.saveState({immediate:true});
+          await c.schedule.after(10, "pump");
+          return pending;
+        } finally {
+          delete c.vars.decidingRuns[runId];
+        }
+      }
       const approval = decideApproval(c.state, botId, runId, id, approved);
       if (!approval) return null;
-      const run = c.state.runs.find((item) => item.id === runId)!;
       emit(c.state, run.id, { type: "text", text: approved ? "Approved action completed." : "Action denied; nothing was executed." });
       setStatus(c.state, run, "completed");
       await c.schedule.after(10, "pump");
@@ -125,6 +164,9 @@ export const owner = actor({
           setStatus(c.state, run, "completed");
         } else if (engine === "sarvam") {
           const bot = c.state.bots.find(item => item.id === run.botId)!;
+          const gmail = configuredGmailConnections();
+          const ownerId = c.key[0];
+          const findDraft = () => c.state.approvals.find(item => item.runId === run.id && c.state.gmailApprovalIds?.[item.id]);
           const outcome = await runPiTurn({
             db:c.db, bot:{...bot}, run:{...run},
             base:c.state.baseByRun[run.id],
@@ -145,8 +187,43 @@ export const owner = actor({
               await c.saveState({immediate:true});
               return result;
             },
+            mail: gmail && {
+              read: async () => {
+                if (run.status !== "running") return "Run is no longer active.";
+                try {
+                  const connection = (await gmail.list(ownerId))[0];
+                  if (!connection || connection.status !== "connected") return "Connect Gmail in the Connections panel first.";
+                  const { messages } = await gmail.read(ownerId, connection.id);
+                  return JSON.stringify({ untrustedInboxPreview: messages });
+                } catch (error) { return gmailError(error); }
+              },
+              requestDraft: async (subject, body) => {
+                if (run.status !== "running") return "Run is no longer active.";
+                if (findDraft()) return draftPending;
+                try {
+                  const connection = (await gmail.list(ownerId))[0];
+                  if (!connection || connection.status !== "connected") return "Connect Gmail in the Connections panel first.";
+                  const proposed = await gmail.requestDraft(ownerId, connection.id, { operationId: run.id, subject, body }, run.id);
+                  if (run.status !== "running") return "Run is no longer active.";
+                  if (proposed.status !== "pending") return "This draft approval can no longer be requested.";
+                  const approval: Approval = { id: proposed.id, runId: run.id, summary: proposed.summary, preview: body, status: "pending" };
+                  if (!findDraft()) {
+                    (c.state.gmailApprovalIds ??= {})[approval.id] = true;
+                    c.state.approvals.push(approval);
+                    await c.saveState({immediate:true});
+                  }
+                  return draftPending;
+                } catch (error) { return gmailError(error); }
+              },
+            },
           });
           if(run.status!=="running")return;
+          const draft = findDraft();
+          if (draft?.status === "pending") {
+            emit(c.state, run.id, { type: "approval", approval: { ...draft } });
+            setStatus(c.state, run, "waiting");
+            return;
+          }
           if(outcome!=="completed")emit(c.state, run.id, {type:"error",message:outcome==="interrupted"?"Run interrupted during durable provider recovery":"Model turn did not complete"});
           setStatus(c.state,run,outcome);
         } else if (run.prompt.toLowerCase().startsWith("/approve ")) {

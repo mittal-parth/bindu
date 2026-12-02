@@ -31,7 +31,7 @@ Create a single router instance in the API with `createProviderRouter()`. Call `
 | GET `/artifacts/:id` | Private artifact bytes |
 | GET `/connections` | Connection[] |
 | POST `/connections/connect` | Connection |
-| GET `/connections/:id/read` | Fixture inbox and drafts |
+| GET `/connections/:id/read` | Inbox preview and fixture drafts |
 | POST `/connections/:id/drafts` | DraftApproval (requires operationId, subject, body) |
 | POST `/connections/approvals/:id` | DraftApproval (decision: approve or deny) |
 | POST `/connections/:id/revoke` | Revoked Connection |
@@ -45,6 +45,13 @@ Draft creation is the only mutation; it requires a positive explicit approval. T
 ## Live acceptance gates
 
 - **AgentCore:** blocked pending a staging role, AWS endpoint access, Browser tool ID and encrypted private recording bucket. Before enabling `BINDU_BROWSER_PROVIDER=agentcore`, verify actual start/stop, owner-only short-lived Live View URL, exclusive profile use, sign-in takeover, explicit profile save/reload, screenshot and actual recording replay against staging. Document cleanup, expiration, cross-user isolation and the IAM policy. This build returns 503 for non-local mode instead of silently substituting the fixture.
-- **Composio:** gated on a dedicated connected-app test identity and explicit real-account exercise. The key binding alone does not establish a connected account. Before enabling `BINDU_TOOL_PROVIDER=composio`, verify server-scoped owner identity, Connect Link, account restart reuse, revoked-auth recovery, denied/stale approvals and idempotent draft operation/reconciliation. This build returns 503 for non-fixture mode instead of silently substituting fixture data.
 
 No live external resources or external account mutations were performed by these checks.
+
+## Gmail via Composio
+
+Set `BINDU_TOOL_PROVIDER=composio` and supply a server-side Composio project key. The project key needs access to create a Gmail session and Connect Link, verify and revoke connected accounts, and invoke account-scoped Proxy Execute. Bindu derives the Composio user ID from the verified Supabase identity. The Gmail identity is chosen during the Connect Link consent flow.
+
+From **Connections**, choose **Connect Gmail**, open **Authorize Gmail**, then return to Bindu and choose **Check connection**. A verified connection can list five inbox subjects and snippets. In chat it can stage one unsent Gmail draft per turn. The approval card shows the exact subject and body. Only an approval from the same owner and run can create it. If Gmail does not confirm a write, Bindu shows an interrupted result and asks the user to check Gmail Drafts before starting a new request.
+
+The mocked provider suite checks owner binding, connection reuse after restart, denial, stale approvals, and loss of response after a write. For live acceptance, connect the approved mailbox, ask the bot to summarize the inbox, deny one draft, approve a separately requested draft and confirm it appears exactly once in Gmail Drafts. Use a second Bindu identity to check that the mailbox and approval are inaccessible. The live check requires interactive Gmail consent.

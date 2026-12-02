@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { BrowserService } from "./browser.js";
-import { ConnectionService } from "./connections.js";
+import { configuredGmailConnections, ConnectionService } from "./connections.js";
 import { FixtureStore, ProviderError } from "./store.js";
-export { BrowserService, ConnectionService, FixtureStore, ProviderError };
-export type { Connection, DraftApproval } from "./connections.js";
+export { BrowserService, configuredGmailConnections, ConnectionService, FixtureStore, ProviderError };
+export type { Connection, DraftApproval } from "@bindu/contracts";
 
 function json(payload: unknown, status = 200) {
   return Response.json(payload, { status, headers: { "Cache-Control": "no-store" } });
@@ -29,7 +29,8 @@ export function createProviderRouter(options: {dataDir?: string; browserProvider
   const browserProvider = options.browserProvider ?? process.env.BINDU_BROWSER_PROVIDER ?? "local";
   const toolProvider = options.toolProvider ?? process.env.BINDU_TOOL_PROVIDER ?? "fixture";
   const browser = new BrowserService(store);
-  const connections = new ConnectionService(store);
+  const connections = toolProvider === "fixture" ? new ConnectionService(store) :
+    toolProvider === "composio" ? configuredGmailConnections() : undefined;
 
   async function handle(ownerId: string, req: Request, context?: { runId: string }): Promise<Response | null> {
     const parts = new URL(req.url).pathname.split("/").filter(Boolean);
@@ -61,7 +62,7 @@ export function createProviderRouter(options: {dataDir?: string; browserProvider
         return media(artifact.bytes, artifact.artifact.contentType);
       }
       if (resource === "connections" && parts.length <= 5) {
-        if (toolProvider !== "fixture") {
+        if (!connections) {
           return json({ error: "Tool provider not available in this build" }, 503);
         }
         if (!id && req.method === "GET") return json(await connections.list(ownerId));
