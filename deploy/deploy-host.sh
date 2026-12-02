@@ -22,6 +22,18 @@ config=/run/bindu/deploy.env
 [[ -f "$config" && "$(stat -c %a "$config")" == 600 ]] || {
   echo "Run deploy/prepare-env.py first." >&2; exit 1;
 }
+# The Amazon Linux Docker package lacks the Buildx plugin required by the pinned Compose release.
+buildx_version=$(docker buildx version 2>/dev/null || true)
+if [[ "$buildx_version" != *" v0.29.1 "* ]]; then
+  buildx_archive=$(mktemp)
+  trap 'rm -f "$buildx_archive"' EXIT
+  curl --proto '=https' --fail --silent --show-error --location \
+    https://github.com/docker/buildx/releases/download/v0.29.1/buildx-v0.29.1.linux-amd64 \
+    --output "$buildx_archive"
+  printf '%s  %s\n' 7d2d7d6d4680aa349614965aaa33ccec43f1a9a21e908a5ce4cb6adfa5ad5141 "$buildx_archive" |
+    sha256sum --check
+  install -m 0755 "$buildx_archive" /usr/local/lib/docker/cli-plugins/docker-buildx
+fi
 # Compose's shell environment overrides --env-file; use only the prepared values.
 unset NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SARVAM_API_KEY COMPOSIO_API_KEY RIVET_TOKEN
 unset AWS_REGION BINDU_AGENTCORE_BROWSER_IDENTIFIER BINDU_ARTIFACTS_BUCKET RIVET_BUCKET BINDU_LOG_GROUP BINDU_STATE_DIR
