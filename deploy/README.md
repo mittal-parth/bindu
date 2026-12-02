@@ -90,10 +90,12 @@ From the development app, check that a real browser can sign into a dedicated te
 
 Run `bash deploy/smoke-production.sh` only after deployment. Then, with an authorized dedicated test user:
 
-- Sign in through interactive OAuth and confirm authenticated replies stream without buffering. A signed Supabase session issued through password sign-in must receive HTTP 401 from the production API. Disable the email provider at Supabase when production has a dedicated project. On a project shared with development, Email can remain enabled for the development login.
+- Sign in through interactive OAuth and confirm authenticated replies stream without buffering. Verify the production API returns HTTP 401 for password sessions outside the explicitly configured test account. Disable the email provider at Supabase when a dedicated production project moves to OAuth-only access.
 - Connect the test inbox and save a browser profile through takeover. Schedule work in chat, close every client, wait for cold sleep, restart the runner before the job is due, and check one outcome in the correct conversation. Verify recorded artifacts only load for the owner.
 - Interrupt a run and confirm recovery or an explicit interrupted status; simulate a lost provider response with a committed write and confirm no unsafe retry. Disconnect SSE and confirm event cursor replay.
 - Restart the host, confirm the data mount, retained profile and transcript, then rehearse the restore procedure below. Measure downtime, loss window, cold-wake time, provider expiration, and recording access before any external users. The recovery time objective and actual recoverable data window are **not measured** yet.
+
+For a shared project, production can opt in to password acceptance for one verified test account. Set the optional `BINDU_PASSWORD_TEST_ACCOUNT` field in the runtime secret to the Bindu owner fingerprint and SHA-256 of its normalized email, separated by a colon. Keep the original login credentials with the test user. The matching email can submit the password form and the API accepts only the verified owner. Use `bash deploy/smoke-production.sh --password-test` for this configuration. To disable password testing, remove the optional field, rerender the runtime environment and redeploy.
 
 ## Recovery, replacement and cleanup
 

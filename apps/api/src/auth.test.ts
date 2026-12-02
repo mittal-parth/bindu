@@ -40,6 +40,16 @@ test("production rejects password sessions from the same Supabase project", asyn
   expect(await verifyOwner(`Bearer ${passwordToken}`, production)).toBeNull();
   expect(await verifyOwner("Bearer alice-token", production)).toBeNull();
 });
+
+test("production password testing permits only the configured verified owner", async () => {
+  const owner = await verifyOwner(`Bearer ${passwordToken}`, env);
+  const production = { ...env, BINDU_AUTH_MODE: "oauth",
+    BINDU_PASSWORD_TEST_ACCOUNT: `${owner}:${"1".repeat(64)}` };
+  expect(await verifyOwner(`Bearer ${passwordToken}`, production)).toBe(owner);
+  expect(await verifyOwner("Bearer alice-token", production)).toBeNull();
+  expect(await verifyOwner(`Bearer ${passwordToken}`, { ...production,
+    BINDU_PASSWORD_TEST_ACCOUNT: `${"2".repeat(64)}:${"1".repeat(64)}` })).toBeNull();
+});
 afterAll(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 });

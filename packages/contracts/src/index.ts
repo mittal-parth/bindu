@@ -1,12 +1,6 @@
 /** Shared web/API payloads for the Bindu pilot. */
 import type { BotAvatar } from "./avatar.js";
 
-/** Detect social OAuth in the AMR claim of a previously verified Supabase token. */
-export function hasSupabaseOAuthMethod(amr: unknown): boolean {
-  return Array.isArray(amr) && amr.some(
-    (entry: unknown) => typeof entry === "object" && entry !== null && "method" in entry && entry.method === "oauth",
-  );
-}
 export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar };
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
 export type Run = { id: string; botId: string; prompt: string; status: RunStatus; createdAt: string };

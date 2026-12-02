@@ -25,6 +25,10 @@ export function validateEnv(env, service) {
   choice("BINDU_AUTH_MODE", "fixture", "development", "oauth");
   const fixture = read("BINDU_AUTH_MODE") === "fixture";
   const oauth = read("BINDU_AUTH_MODE") === "oauth";
+  const passwordAccount = read("BINDU_PASSWORD_TEST_ACCOUNT");
+  if (passwordAccount && (!oauth || !/^[a-f0-9]{64}:[a-f0-9]{64}$/.test(passwordAccount))) {
+    problems.push("Password testing requires OAuth mode and a valid BINDU_PASSWORD_TEST_ACCOUNT");
+  }
   const origin = url("BINDU_PUBLIC_ORIGIN", oauth);
   if (fixture && origin && !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)) {
     problems.push("Fixture authentication must use a loopback origin");

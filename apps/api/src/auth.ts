@@ -1,15 +1,14 @@
-import { createHash } from "node:crypto";
-import { hasSupabaseOAuthMethod } from "@bindu/contracts";
+import { productionSessionAllowed, supabaseOwnerId } from "@bindu/contracts/auth";
 
 /** Read the authentication method only after Supabase has verified the bearer token. */
-function isOAuthSession(token: string): boolean {
+function authenticationMethods(token: string): unknown {
   const payload = token.split(".")[1];
-  if (!payload) return false;
+  if (!payload) return undefined;
   try {
     const claims = JSON.parse(Buffer.from(payload, "base64url").toString()) as { amr?: unknown } | null;
-    return hasSupabaseOAuthMethod(claims?.amr);
+    return claims?.amr;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -32,6 +31,8 @@ export async function verifyOwner(header: string | null, env = process.env): Pro
   if (!response.ok) throw new Error("Authentication service unavailable");
   const user = await response.json() as { id?: unknown };
   if (typeof user.id !== "string" || !user.id) return null;
-  if (env.BINDU_AUTH_MODE !== "development" && !isOAuthSession(token)) return null;
-  return createHash("sha256").update(JSON.stringify([issuer, user.id])).digest("hex");
+  const owner = supabaseOwnerId(issuer, user.id);
+  if (env.BINDU_AUTH_MODE !== "development" &&
+    !productionSessionAllowed(authenticationMethods(token), owner, env.BINDU_PASSWORD_TEST_ACCOUNT)) return null;
+  return owner;
 }
