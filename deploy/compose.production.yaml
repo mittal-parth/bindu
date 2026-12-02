@@ -1,0 +1,90 @@
+# Production-only overlay. The state directory must be a mounted EBS volume.
+services:
+  api:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?Required}
+        awslogs-group: ${BINDU_LOG_GROUP:?Required}
+        awslogs-stream: api
+    environment:
+      BINDU_PUBLIC_ORIGIN: https://bot.mittalparth.dev
+      BINDU_AUTH_MODE: oauth
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Required}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Required}
+      BINDU_MODEL_PROVIDER: sarvam
+      SARVAM_API_KEY: ${SARVAM_API_KEY:?Required}
+      BINDU_BROWSER_PROVIDER: agentcore
+      AWS_REGION: ${AWS_REGION:?Required}
+      BINDU_AGENTCORE_BROWSER_IDENTIFIER: ${BINDU_AGENTCORE_BROWSER_IDENTIFIER:?Required}
+      BINDU_ARTIFACTS_BUCKET: ${BINDU_ARTIFACTS_BUCKET:?Required}
+      BINDU_ARTIFACTS_PREFIX: bindu/artifacts/
+      BINDU_TOOL_PROVIDER: composio
+      COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:?Required}
+      RIVET_ENDPOINT: http://rivet:6420
+      RIVET_TOKEN: ${RIVET_TOKEN:?Required}
+    depends_on:
+      rivet:
+        condition: service_healthy
+    volumes:
+      - ${BINDU_STATE_DIR:?Required}/api:/var/lib/bindu
+  web:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?Required}
+        awslogs-group: ${BINDU_LOG_GROUP:?Required}
+        awslogs-stream: web
+    environment:
+      BINDU_PUBLIC_ORIGIN: https://bot.mittalparth.dev
+      BINDU_AUTH_MODE: oauth
+      NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Required}
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Required}
+  caddy:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?Required}
+        awslogs-group: ${BINDU_LOG_GROUP:?Required}
+        awslogs-stream: caddy
+    environment:
+      BINDU_HOST: bot.mittalparth.dev
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${BINDU_STATE_DIR:?Required}/caddy/data:/data
+      - ${BINDU_STATE_DIR:?Required}/caddy/config:/config
+  rivet:
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${AWS_REGION:?Required}
+        awslogs-group: ${BINDU_LOG_GROUP:?Required}
+        awslogs-stream: rivet
+    image: rivetdev/engine:3.1.1@sha256:55cdfe9a92c0ee2f7d3ce5f388dab2ef8e0be1bab8e3f1adb7ba972f862e25d4
+    environment:
+      RIVET__AUTH__ADMIN_TOKEN: ${RIVET_TOKEN:?Required}
+      RIVET__OBJECT_STORAGE__PRIMARY__S3__BUCKET: ${RIVET_BUCKET:?Required}
+      RIVET__OBJECT_STORAGE__PRIMARY__S3__REGION: ${AWS_REGION:?Required}
+      RIVET__OBJECT_STORAGE__PRIMARY__S3__PREFIX: rivet
+      RIVET__STORAGE__LOG_DIRECTORY: /var/lib/rivet/logs
+      RIVET__STORAGE__AUTO_PROVISION_PARTITIONS: "1"
+      RIVET__STORAGE__BALANCING__ENABLED: "false"
+      RIVET__STORAGE__LOG_SHARD__MAX_DISK_BYTES: "21474836480"
+      RIVET__STORAGE__COLD_STORE__DISK_CACHE_BYTES: "4294967296"
+      RIVET__STORAGE__COLD_STORE__DISK_CACHE_DIRECTORY: /var/lib/rivet/cache
+      RIVET__TELEMETRY__ENABLED: "false"
+      RIVET__STORAGE__WRITE_TO_COLD_AFTER_MS: "5000"
+      RIVET__GUARD__HOST: 0.0.0.0
+      RIVET__GUARD__PORT: "6420"
+      AWS_REGION: ${AWS_REGION:?Required}
+    volumes:
+      - ${BINDU_STATE_DIR:?Required}/rivet:/var/lib/rivet
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:6420/metadata"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 60s
+    restart: unless-stopped

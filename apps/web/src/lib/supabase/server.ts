@@ -1,0 +1,39 @@
+/** Supabase binds sessions to cookies. Pages verify claims before rendering user content. */
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
+import { authMode, fixtureAccount, fixtureCookie, supabaseConfig, type Account, type ClientAuth } from "./gate";
+
+export async function createClient() {
+  const config = supabaseConfig();
+  if (config === null) throw new Error("Supabase is not configured.");
+  const cookieStore = await cookies();
+  return createServerClient(config.url, config.key, {
+    cookies: {
+      getAll: () => cookieStore.getAll(),
+      setAll(values) {
+        try {
+          for (const { name, value, options } of values) cookieStore.set(name, value, options);
+        } catch {
+          // Server components are read-only. The proxy refreshes cookies.
+        }
+      },
+    },
+  });
+}
+export async function currentAccount(): Promise<{ account: Account; clientAuth: ClientAuth } | null> {
+  if (authMode() === "fixture") {
+    const account = fixtureAccount((await cookies()).get(fixtureCookie)?.value);
+    return account ? { account, clientAuth: { mode: "fixture", token: `fixture-${account.id}` } } : null;
+  }
+  const config = supabaseConfig();
+  if (!config) return null;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.getClaims();
+    if (error || typeof data?.claims.sub !== "string") return null;
+    const account = { id: data.claims.sub, label: typeof data.claims.email === "string" ? data.claims.email : "My account" };
+    return { account, clientAuth: { mode: "supabase", config } };
+  } catch {
+    return null;
+  }
+}

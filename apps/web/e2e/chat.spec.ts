@@ -1,0 +1,212 @@
+/** Ported product assertions from Companion's chat tests to the durable Bindu API. */
+import { expect, test, type Page } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+async function capture(page: Page, name: string) {
+  const directory = process.env.BINDU_SCREENSHOT_DIR;
+  if (!directory) return;
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: join(directory, name), animations: "disabled" });
+}
+
+async function signIn(page: Page, user = "Alice") {
+  await page.goto("/");
+  await page.getByRole("button", { name: `Continue as ${user}` }).click();
+  await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
+}
+async function createBot(page: Page, name: string) {
+  await page.getByRole("navigation", { name: "Bots" }).getByRole("button", { name: "New bot", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Create bot", exact: true }).click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/bots\//);
+}
+async function send(page: Page, prompt: string) {
+  await page.getByRole("textbox", { name: "Message" }).fill(prompt);
+  await page.getByRole("button", { name: "Send message" }).click();
+}
+
+test("streams and reconnects without duplicates; persists by bot and account", async ({ page, browser, request }) => {
+  await signIn(page);
+  const name = "Reader";
+  await createBot(page, name);
+  const firstBotUrl = page.url();
+  let cut = false;
+  let resumed = false;
+  // Simulate a transport failure after the first complete event. The next
+  // request must carry that cursor and replay without repeating the prompt.
+  await page.route("**/api/bindu/bots/*/runs/*/events?cursor=*", async (route) => {
+    const cursor = route.request().headers()["last-event-id"];
+    if (cut) { if (Number(cursor) > 0) resumed = true; return route.continue(); }
+    cut = true;
+    const response = await route.fetch();
+    const body = await response.text();
+    const first = body.slice(0, body.indexOf("\n\n") + 2);
+    await route.fulfill({ status: 200, contentType: "text/event-stream", body: first });
+  });
+  await send(page, "Hello, Bindu!");
+  await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
+  expect(resumed).toBe(true);
+  await capture(page, "streamed-chat.png");
+  await page.unroute("**/api/bindu/bots/*/runs/*/events?cursor=*");
+  await page.reload();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
+  await createBot(page, "Writer");
+  await expect(page.getByText("Hello, Bindu!", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
+  const second = await browser.newContext({ baseURL: new URL(firstBotUrl).origin });
+  const bob = await second.newPage();
+  await signIn(bob, "Bob");
+  await bob.goto(firstBotUrl);
+  await expect(bob.getByRole("heading", { name: "Bot not found" })).toBeVisible();
+  const unauthenticated = await request.get(`http://127.0.0.1:3001/api/bindu/bots`);
+  expect(unauthenticated.status()).toBe(401);
+  await second.close();
+});
+
+test("schedule panel, approvals and browser artifacts", async ({ page, request }) => {
+  await signIn(page);
+  const name = "Morning assistant";
+  await createBot(page, name);
+  await send(page, "Send me a morning brief every day at 9 AM India time.");
+  await page.getByRole("button", { name: `Schedules for ${name}` }).click();
+  const panel = page.getByRole("complementary", { name: "Schedules" });
+  await expect(panel.getByText("Send me a morning brief", { exact: true })).toBeVisible();
+  await panel.getByRole("switch", { name: "Disable Send me a morning brief" }).click();
+  await expect(panel.getByRole("switch", { name: "Enable Send me a morning brief" })).not.toBeChecked();
+  await panel.getByRole("switch", { name: "Enable Send me a morning brief" }).click();
+  await expect(panel.getByRole("switch", { name: "Disable Send me a morning brief" })).toBeChecked();
+  await expect(panel.getByText(/09:00 AM, every day/i)).toBeVisible();
+  await expect(panel.getByText("0 9 * * *",{exact:false})).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"See bot’s screen"})).toBeVisible();
+  await capture(page, "schedule-panel.png");
+  await panel.getByRole("button", { name: "Close schedules" }).click();
+  await send(page, "/approve Write a demo draft");
+  const approval = page.getByRole("region", { name: "Approval required" });
+  await approval.getByRole("button", { name: "Deny" }).click();
+  await expect(page.getByText("Action denied; nothing was executed.")).toBeVisible();
+  await send(page,"Open the browser");
+  await expect(page.getByTestId("assistant-reply").last()).toHaveText("I received your message: Open the browser");
+  await expect(page.getByRole("button",{name:"Open browser"})).toHaveCount(0);
+  await page.getByRole("button",{name:`Schedules for ${name}`}).click();
+  await panel.getByRole("button",{name:"See bot’s screen"}).click();
+  const screen = page.getByRole("dialog");
+  await expect(screen).toBeVisible();
+  await screen.getByRole("button",{name:"Open browser"}).click();
+  const opened = screen.getByRole("region",{name:"Browser session"});
+  await expect(opened.getByRole("img", { name: "Browser live view" })).toBeVisible();
+  const control = opened.getByRole("button", { name: "Take control" });
+  const dialogBox = await screen.boundingBox();
+  const controlBox = await control.boundingBox();
+  expect(dialogBox?.width).toBeGreaterThanOrEqual((page.viewportSize()?.width ?? 0)-2);
+  expect(controlBox!.y + controlBox!.height).toBeGreaterThan(dialogBox!.y + dialogBox!.height - 85);
+  await capture(page,"browser-screen.png");
+  await control.click();
+  await expect(opened.getByText("You have control")).toBeVisible();
+  await opened.getByRole("button", { name: "Sign in to demo account" }).click();
+  await opened.getByRole("button", { name: "Hand back" }).click();
+  const screenshot = page.waitForResponse((response) => response.url().endsWith("/screenshot") && response.request().method() === "POST");
+  await opened.getByRole("button", { name: "Screenshot" }).click();
+  const artifact = await (await screenshot).json() as { id: string };
+  await expect(opened.getByRole("img", { name: "Browser screenshot" })).toBeVisible();
+  await opened.getByRole("button", { name: "Close browser" }).click();
+  await opened.getByRole("button", { name: "Open replay" }).click();
+  await expect(opened.getByRole("img", { name: "Browser replay frame" })).toBeVisible();
+  await capture(page, "browser-replay.png");
+  const denied = await request.get(`http://127.0.0.1:3001/api/bindu/artifacts/${artifact.id}`, { headers: { Authorization: "Bearer fixture-bob" } });
+  expect(denied.status()).toBe(404);
+  await page.reload();
+  await page.getByRole("button",{name:`Schedules for ${name}`}).click();
+  await page.getByRole("button",{name:"See bot’s screen"}).click();
+  await expect(page.getByRole("dialog").getByRole("img", { name: "Browser screenshot" })).toBeVisible();
+});
+
+test("fixture inbox connection persists, and sign-out protects the conversation route", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, "Inbox assistant");
+  const address = page.url();
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Connected accounts" });
+  await panel.getByRole("button", { name: "Connect demo inbox" }).click();
+  await expect(panel.getByText("Demo inbox · connected", {exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await expect(panel.getByText("Demo inbox · connected", {exact:true})).toBeVisible();
+  await panel.getByRole("button", { name: "Read inbox" }).click();
+  await expect(panel.getByText("Welcome to the demo inbox")).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
+  await page.goto(address);
+  await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
+});
+
+test("animated avatar materials, persistence, pointer gaze and run states", async ({ page }) => {
+  test.setTimeout(120_000); // Software WebGL can be slower than a user’s GPU.
+  await signIn(page);
+  const name = "Research assistant";
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await nav.getByRole("button", {name:"New bot",exact:true}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", {exact:true}).fill(name);
+  await dialog.getByLabel("Instructions", {exact:false}).fill("Summarize information clearly and cite sources.");
+  await dialog.getByRole("radio", {name:"Pink",exact:true}).click();
+  await dialog.getByRole("radio", {name:"Cat",exact:true}).click();
+  const preview = dialog.getByTestId("avatar-preview");
+  const frame = () => preview.locator("canvas, svg").first().evaluate((element) => element instanceof HTMLCanvasElement ? element.toDataURL() : element.outerHTML);
+  // Reduced motion removes idle bobbing, making the change from pointer gaze observable.
+  async function checkPointer() {
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.mouse.move(450,100);
+    await page.waitForTimeout(120); // Allow the material to paint the first gaze.
+    const firstFrame = await frame();
+    await page.mouse.move(800,100);
+    await expect.poll(frame).not.toBe(firstFrame);
+    await page.emulateMedia({reducedMotion:"no-preference"});
+  }
+  await checkPointer();
+  await dialog.getByRole("radio", {name:"Fluffy",exact:true}).click();
+  await expect(dialog.getByRole("radio", {name:"Fluffy",exact:true})).toBeChecked();
+  await expect(preview.locator('[data-shape="cat"][data-material="fluffy"] canvas')).toBeVisible();
+  await checkPointer();
+  await capture(page,"avatar-create.png");
+  await dialog.getByRole("button",{name:"Create bot",exact:true}).click();
+  await expect(page.getByRole("heading",{name,exact:true})).toBeVisible();
+  await expect(nav.getByRole("link",{name:new RegExp(name)}).locator('[data-shape="cat"][data-material="fluffy"]')).toBeVisible();
+  await createBot(page,"Daily planner");
+  await nav.getByRole("link",{name:new RegExp(name)}).click();
+  await expect(page.getByRole("heading",{name,exact:true})).toBeVisible();
+  await capture(page,"avatar-picker.png");
+  await page.getByRole("button",{name:"Bot settings"}).click();
+  await expect(dialog.getByRole("radio",{name:"Cat",exact:true})).toBeChecked();
+  await expect(dialog.getByRole("radio",{name:"Pink",exact:true})).toBeChecked();
+  await expect(dialog.getByRole("radio",{name:"Fluffy",exact:true})).toBeChecked();
+  await dialog.getByRole("radio",{name:"Teal",exact:true}).click();
+  await dialog.getByRole("radio",{name:"Rocket",exact:true}).click();
+  await dialog.getByRole("radio",{name:"Glass",exact:true}).click();
+  await expect(preview.locator('[data-shape="rocket"][data-material="glass"] canvas')).toBeVisible();
+  await checkPointer();
+  await capture(page,"avatar-editor.png");
+  await dialog.getByRole("button",{name:"Save settings",exact:true}).click();
+  await page.reload();
+  await expect(nav.getByRole("link",{name:new RegExp(name)}).locator('[data-shape="rocket"][data-color="#14b3a5"][data-material="glass"]')).toBeVisible();
+  await send(page,"Hello, Bindu!");
+  const thinking = page.locator('[data-testid="turn-activity"][data-activity-state="thinking"] [data-shape="rocket"][data-material="glass"]').locator("canvas, svg").first();
+  await expect(thinking).toBeVisible();
+  await expect(page.getByTestId("turn-activity")).toContainText(/Thinking|Getting ready/);
+  await capture(page,"avatar-thinking.png");
+  const working = page.locator('[data-shape="rocket"][data-state="working"][data-material="glass"]').locator("canvas, svg").first();
+  await expect(working).toBeVisible();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
+  await expect(page.locator('article [data-shape="rocket"][data-state="idle"]')).toBeVisible();
+  await send(page,"/approve Review the demo draft");
+  const approval=page.getByRole("region",{name:"Approval required"});
+  await expect(approval).toBeVisible();
+  await expect(page.locator('[data-shape="rocket"][data-state="waiting"]')).toBeVisible();
+  const activity = page.getByTestId("turn-activity");
+  const initialLook = await activity.getAttribute("data-look");
+  await expect.poll(() => activity.getAttribute("data-look")).not.toBe(initialLook);
+  await approval.getByRole("button",{name:"Deny"}).click();
+  await expect(page.locator('[data-shape="rocket"][data-state="waiting"]')).toHaveCount(0);
+});

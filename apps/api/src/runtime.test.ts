@@ -1,0 +1,170 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { createClient } from "rivetkit/client";
+import { registry } from "./actor.js";
+import { createHandler } from "./http.js";
+import type { Bot, Run, RunEvent, Schedule } from "@bindu/contracts";
+
+let client: ReturnType<typeof createClient<typeof registry>>;
+let handler: ReturnType<typeof createHandler>;
+let storage: string;
+
+beforeAll(async () => {
+  storage = await mkdtemp(join(tmpdir(),"bindu-actor-test-"));
+  process.env.RIVETKIT_STORAGE_PATH = storage;
+  process.env.BINDU_AUTH_MODE = "fixture";
+  process.env.BINDU_MODEL_PROVIDER = "fixture";
+  delete process.env.RIVET_ENDPOINT;
+  delete process.env.RIVET_TOKEN;
+  registry.config.enginePort = Number(process.env.BINDU_TEST_ENGINE_PORT ?? "16420");
+  registry.config.startServices = false;
+  await registry.startAndWait();
+  const config = registry.parseConfig();
+  client = createClient<typeof registry>({endpoint:config.endpoint,token:config.token,namespace:config.namespace});
+  handler = createHandler(client);
+}, 30_000);
+
+afterAll(async () => {
+  await client?.dispose();
+  await registry.shutdown();
+  if (storage) await rm(storage,{recursive:true,force:true});
+}, 30_000);
+
+const request = (path: string, method = "GET", body?: unknown, user = "fixture-alice", cursor?: number) => handler(new Request("http://localhost/api/bindu/"+path, {
+  method, headers:{Authorization:"Bearer "+user,"Content-Type":"application/json",...(cursor === undefined ? {} : {"Last-Event-ID":String(cursor)})},
+  ...(body===undefined?{}:{body:JSON.stringify(body)}),
+}));
+const parsed = async <T>(response: Response): Promise<T> => {
+  expect(response.ok).toBeTruthy();
+  return await response.json() as T;
+};
+const events = async (response: Response) => {
+  expect(response.ok).toBeTruthy();
+  return (await response.text()).split("\n").filter(line=>line.startsWith("data: ")).map(line=>JSON.parse(line.slice(6)) as RunEvent);
+};
+
+test("bot avatar presets persist and reject invalid or cross-owner edits", async () => {
+  const avatar = {shape:"cat",color:"#ec4899",material:"fluffy"};
+  const bot = await parsed<Bot>(await request("bots","POST",{name:"Avatar test",instructions:"Keep these instructions",avatar}));
+  expect(bot.avatar).toEqual(avatar);
+  const changed = {shape:"rocket",color:"#1f7cf2",material:"glass"};
+  expect((await request(`bots/${bot.id}`,"PATCH",{avatar:changed},"fixture-bob")).status).toBe(404);
+  expect((await request(`bots/${bot.id}`,"PATCH",{avatar:{shape:"unsupported",color:"#1f7cf2"}})).status).toBe(400);
+  expect((await request(`bots/${bot.id}`,"PATCH",{avatar:{shape:"cat",color:"#ffffff"}})).status).toBe(400);
+  expect((await request(`bots/${bot.id}`,"PATCH",{avatar:{shape:"cat",color:"#ec4899",material:"invalid"}})).status).toBe(400);
+  expect(await parsed<Bot>(await request(`bots/${bot.id}`,"PATCH",{avatar:changed}))).toMatchObject({avatar:changed,instructions:"Keep these instructions"});
+  const bots = await parsed<Bot[]>(await request("bots"));
+  expect(bots.find(item=>item.id===bot.id)?.avatar).toEqual(changed);
+  const legacy = await parsed<Bot>(await request("bots","POST",{name:"Legacy avatar",avatar:{shape:"cat",color:"#ec4899"}}));
+  expect(legacy.avatar?.material).toBe("flat");
+});
+
+test("native actor persists streamed events after HTTP acknowledgment and isolates users", async () => {
+  const bot = await parsed<Bot>(await request("bots","POST",{name:"Integration",instructions:""}));
+  const path = `bots/${bot.id}/runs`;
+  const run = await parsed<Run>(await request(path,"POST",{prompt:"hello"}));
+  await wait(500); // no HTTP stream or connected client while the work runs
+  const all = await events(await request(`${path}/${run.id}/events`));
+  expect(all.map(e=>e.type)).toEqual(["status","status","text","text","status"]);
+  expect(all.filter(e=>e.type==="text").map(e=>e.text).join("")).toBe("I received your message: hello");
+  expect(await events(await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-alice",all[1].id))).toEqual(all.slice(2));
+  expect((await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-bob")).status).toBe(404);
+  expect((await request(`${path}/${run.id}/cancel`,"POST",undefined,"fixture-bob")).status).toBe(404);
+});
+
+test("native approvals reject denial replay and cross-owner decisions", async () => {
+  const bot = await parsed<Bot>(await request("bots","POST",{name:"Approvals"}));
+  const path = `bots/${bot.id}/runs`;
+  const run = await parsed<Run>(await request(path,"POST",{prompt:"/approve draft a test"}));
+  const actor = client.owner.getOrCreate(["fixture-alice"]);
+  await expect.poll(async () => (await actor.events(bot.id,run.id,0))?.run.status,{timeout:5000}).toBe("waiting");
+  const list = await actor.events(bot.id,run.id,0);
+  const approval = list?.events.find(e=>e.type==="approval");
+  if (!approval || approval.type !== "approval") throw new Error("Missing approval");
+  const approvePath = `${path}/${run.id}/approvals/${approval.approval.id}`;
+  expect((await request(approvePath,"POST",{approved:true},"fixture-bob")).status).toBe(404);
+  expect(await parsed(await request(approvePath,"POST",{approved:false}))).toMatchObject({status:"denied"});
+  expect((await request(approvePath,"POST",{approved:true})).status).toBe(404);
+  const final = await events(await request(`${path}/${run.id}/events`));
+  expect(final.find(e=>e.type==="text")).toMatchObject({text:"Action denied; nothing was executed."});
+});
+
+test("English schedule request and UI toggle use the same native cron registry", async () => {
+  const bot = await parsed<Bot>(await request("bots","POST",{name:"Schedules"}));
+  const path = `bots/${bot.id}`;
+  const run = await parsed<Run>(await request(path+"/runs","POST",{prompt:"Send me a morning brief every day at 9 AM India time."}));
+  const reply = await events(await request(path+`/runs/${run.id}/events`));
+  expect(reply.find(event=>event.type==="text")).toMatchObject({text:expect.stringContaining("09:00 AM")});
+  const list = await parsed<Schedule[]>(await request(path+"/schedules"));
+  expect(list).toHaveLength(1);
+  expect(list[0]).toMatchObject({enabled:true,timezone:"Asia/Kolkata",cron:"0 9 * * *",prompt:"Send me a morning brief"});
+  const schedulePath = path+`/schedules/${list[0].id}`;
+  expect(await parsed(await request(schedulePath,"PATCH",{enabled:false}))).toMatchObject({enabled:false});
+  expect(await parsed(await request(schedulePath,"PATCH",{enabled:true}))).toMatchObject({enabled:true});
+  expect((await request(schedulePath,"PATCH",{timezone:"Not/AZone"})).status).toBe(400);
+  expect((await request(schedulePath,"PATCH",{enabled:false},"fixture-bob")).status).toBe(404);
+  expect((await request(schedulePath,"DELETE")).status).toBe(204);
+});
+
+test.runIf(process.env.BINDU_TEST_NATIVE_CRON === "1")("native cron dispatches unattended and deduplicates in the run journal",async()=>{
+  const bot=await parsed<Bot>(await request("bots","POST",{name:"Unattended"}));
+  const path=`bots/${bot.id}`;
+  const schedule=await parsed<Schedule>(await request(path+"/schedules","POST",{cron:"* * * * *",timezone:"Asia/Kolkata",prompt:"Unattended fixture"}));
+  expect(schedule.nextRunAt).toBeTruthy();
+  // No application/client action until after the authoritative next occurrence.
+  const due=Date.parse(schedule.nextRunAt!);
+  await wait(Math.max(0,due-Date.now())+1_000);
+  let runs:Run[]=[];
+  await expect.poll(async()=>{
+    runs=await parsed<Run[]>(await request(path+"/runs"));
+    return runs.filter(run=>run.status==="completed").length;
+  },{timeout:5_000}).toBe(1);
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({prompt:"Unattended fixture"});
+  expect(await parsed<Schedule[]>(await request(path+"/schedules"))).toMatchObject([{lastRunId:runs[0].id}]);
+  expect((await request(path+`/schedules/${schedule.id}`,"DELETE")).status).toBe(204);
+},75_000);
+
+test.runIf(process.env.BINDU_TEST_LONG_RUN === "1")("a multi-minute run completes without an SSE subscriber", async () => {
+  process.env.BINDU_FIXTURE_STEP_MS = "62000";
+  try {
+    const bot = await parsed<Bot>(await request("bots", "POST", {name:"Long unattended run"}));
+    const path = `bots/${bot.id}/runs`;
+    const start = Date.now();
+    const run = await parsed<Run>(await request(path, "POST", {prompt:"Background fixture"}));
+    expect(Date.now() - start).toBeLessThan(5000);
+    // No polling, subscribing or application activity during the multi-minute turn.
+    await wait(128_000);
+    const all = await events(await request(`${path}/${run.id}/events`));
+    expect(all.map(event=>event.type)).toEqual(["status","status","text","text","status"]);
+    expect(all.at(-1)).toMatchObject({type:"status",status:"completed"});
+    expect(all.filter(event=>event.type==="text").map(event=>event.text).join("")).toBe("I received your message: Background fixture");
+    expect(await events(await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-alice",all[1].id))).toEqual(all.slice(2));
+  } finally { delete process.env.BINDU_FIXTURE_STEP_MS; }
+}, 160_000);
+
+test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live Pi runtime streams a tiered schedule tool turn",async()=>{
+  expect(process.env.SARVAM_API_KEY).toBeTruthy();
+  process.env.BINDU_MODEL_PROVIDER="sarvam";
+  try {
+    const bot=await parsed<Bot>(await request("bots","POST",{name:"Live gate",instructions:"Use the schedule tool only when explicitly requested."}));
+    const path=`bots/${bot.id}`;
+    const run=await parsed<Run>(await request(path+"/runs","POST",{
+      prompt:"Please schedule a daily friendly good morning greeting for me at 9 AM Asia/Kolkata time."
+    }));
+    const all=await events(await request(path+`/runs/${run.id}/events`));
+    expect(all.at(-1)).toMatchObject({type:"status",status:"completed"});
+    expect(all.filter(event=>event.type==="text").length).toBeGreaterThan(0);
+    const schedules=await parsed<Schedule[]>(await request(path+"/schedules"));
+    expect(schedules).toHaveLength(1);
+    expect(schedules[0]).toMatchObject({cron:"0 9 * * *",timezone:"Asia/Kolkata"});
+    await request(path+`/schedules/${schedules[0].id}`,"DELETE");
+    const second=await parsed<Run>(await request(path+"/runs","POST",{prompt:"Which timezone did I request in my previous message? Reply only with its name."}));
+    const next=await events(await request(path+`/runs/${second.id}/events`));
+    expect(next.at(-1)).toMatchObject({type:"status",status:"completed"});
+    expect(next.filter(e=>e.type==="text").map(e=>e.text).join("")).toContain("Asia/Kolkata");
+  } finally {process.env.BINDU_MODEL_PROVIDER="fixture";}
+},120_000);
