@@ -52,10 +52,10 @@ Stack outputs `AgentCoreBrowserIdentifier` and `ArtifactsBucket` supply the loca
 
 From the development app, check that a real browser can sign into a dedicated test site via takeover, save the profile, close, and reopen the authenticated page; verify a screenshot, recording playback, and denial of another user's Live View and artifact access. Record the observed AWS session expiration, recording format/replay path and profile behavior. Do not promise inline MP4 downloads until tested. Stop the test sessions and clean up the specifically created test profiles.
 
-## AWS public host (after the live gates)
+## AWS public host
 
 1. Create a private Secrets Manager JSON secret in the staging account. Required string keys: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SARVAM_API_KEY`, `COMPOSIO_API_KEY`, `RIVET_TOKEN` (generate a strong token). Use the default Secrets Manager encryption key or explicitly authorize decryption of a customer-managed key; never put secret contents into CloudFormation parameters.
-2. Update the reviewed stack after the live gates with `DeployHost=true AppSecretArn=<secret-arn>`, keeping the same browser name and region. Preview and approve the change set. The template creates a public subnet and only opens TCP 80/443, a single EC2 instance with IMDSv2, SSM access, an Elastic IP, a separately encrypted gp3 EBS volume, versioned private Rivet object storage and a private CloudWatch log group. Bootstrap installs the pinned Docker Compose version and mounts the volume at `/srv/bindu/state`; Docker requires that mount before starting. The API and control plane share only the private Docker network; the host role supplies short-lived AWS credentials to trusted containers. Do not schedule arbitrary untrusted containers on this host.
+2. Update the reviewed stack with `DeployHost=true AppSecretArn=<secret-arn> ExpiryDate=`, keeping the same browser name and region. A blank expiry removes the staging review tag from the persistent stack. Preview and review the change set. The template creates a public subnet and only opens TCP 80/443, a single EC2 instance with IMDSv2, SSM access, an Elastic IP, a separately encrypted gp3 EBS volume, versioned private Rivet object storage and a private CloudWatch log group. Bootstrap installs the pinned Docker Compose version and mounts the volume at `/srv/bindu/state`. Docker requires that mount before starting. The API and control plane share only the private Docker network. The host role supplies short-lived AWS credentials to trusted containers. Do not schedule arbitrary untrusted containers on this host.
 3. Obtain stack outputs without exposing secret values:
 
    ```sh
@@ -70,7 +70,7 @@ From the development app, check that a real browser can sign into a dedicated te
    python3 deploy/prepare-env.py --secret-arn "$APP_SECRET_ARN" --region "$AWS_REGION" \
      --browser-id "$BROWSER_ID" --artifacts-bucket "$ARTIFACTS_BUCKET" \
      --rivet-bucket "$RIVET_BUCKET" --log-group "$LOG_GROUP"
-   bash deploy/deploy-host.sh --verified-live-gates
+   bash deploy/deploy-host.sh --production
    ```
 
    This creates a mode-0600 environment file under `/run/bindu` (host memory-backed runtime storage), validates config without displaying it, builds pinned base images with a frozen lockfile, and waits for health. Only the private backend and Rivet control plane receive relevant credentials. Restrict host/SSM and Docker access: container env values are visible to a host administrator. Re-run secret preparation after a reboot or rotation; do not print `docker compose config` or inspect private container environments.
@@ -81,7 +81,7 @@ From the development app, check that a real browser can sign into a dedicated te
 
 Run `bash deploy/smoke-production.sh` only after deployment. Then, with an authorized dedicated test user:
 
-- Sign in through interactive OAuth; password login is disabled at both app and provider. Confirm authenticated replies stream without buffering.
+- Sign in through interactive OAuth and confirm authenticated replies stream without buffering. A signed Supabase session issued through password sign-in must receive HTTP 401 from the production API. Disable the email provider at Supabase when production has a dedicated project. On a project shared with development, Email can remain enabled for the development login.
 - Connect the test inbox and save a browser profile through takeover. Schedule work in chat, close every client, wait for cold sleep, restart the runner before the job is due, and check one outcome in the correct conversation. Verify recorded artifacts only load for the owner.
 - Interrupt a run and confirm recovery or an explicit interrupted status; simulate a lost provider response with a committed write and confirm no unsafe retry. Disconnect SSE and confirm event cursor replay.
 - Restart the host, confirm the data mount, retained profile and transcript, then rehearse the restore procedure below. Measure downtime, loss window, cold-wake time, provider expiration, and recording access before any external users. The recovery time objective and actual recoverable data window are **not measured** yet.

@@ -1,5 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Bindu private AgentCore recording resources and optional single-host EC2 pilot.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
 Parameters:
   DeployHost:
     Type: String
@@ -12,8 +15,9 @@ Parameters:
     AllowedPattern: '[A-Za-z][A-Za-z0-9_]{0,47}'
   ExpiryDate:
     Type: String
-    AllowedPattern: '[0-9]{4}-[0-9]{2}-[0-9]{2}'
-    Description: Staging cleanup review date (YYYY-MM-DD). This is a tag, not an automatic deletion.
+    Default: ''
+    AllowedPattern: '^([0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+    Description: Optional staging review date (YYYY-MM-DD). Leave blank for persistent deployments.
   AppSecretArn:
     Type: String
     Default: arn:aws:secretsmanager:ap-south-1:000000000000:secret:UNCONFIGURED
@@ -48,6 +52,7 @@ Rules:
 Conditions:
   CreateHost: !Equals [!Ref DeployHost, 'true']
   RestoreState: !Not [!Equals [!Ref RestoreSnapshotId, '']]
+  HasExpiry: !Not [!Equals [!Ref ExpiryDate, '']]
 Resources:
   Artifacts:
     Type: AWS::S3::Bucket
@@ -67,7 +72,7 @@ Resources:
       VersioningConfiguration: {Status: Enabled}
       Tags:
         - {Key: Application, Value: bindu}
-        - {Key: ExpiresOn, Value: !Ref ExpiryDate}
+        - !If [HasExpiry, {Key: ExpiresOn, Value: !Ref ExpiryDate}, !Ref 'AWS::NoValue']
   ArtifactsPolicy:
     Type: AWS::S3::BucketPolicy
     Properties:
@@ -104,8 +109,14 @@ Resources:
                 Action: [s3:GetBucketLocation, s3:ListBucket]
                 Resource: !GetAtt Artifacts.Arn
               - Effect: Allow
-                Action: [s3:PutObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
+                Action: [s3:GetObject, s3:PutObject, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
                 Resource: !Sub '${Artifacts.Arn}/bindu/recordings/*'
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:DescribeLogStreams]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/browser/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/browser/*:log-stream:*'
   Browser:
     Type: AWS::BedrockAgentCore::BrowserCustom
     Properties:
@@ -120,7 +131,7 @@ Resources:
           Prefix: bindu/recordings/
       Tags:
         Application: bindu
-        ExpiresOn: !Ref ExpiryDate
+        ExpiresOn: !If [HasExpiry, !Ref ExpiryDate, !Ref 'AWS::NoValue']
   BrowserAccessPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -141,8 +152,13 @@ Resources:
             Resource: !GetAtt Browser.BrowserArn
           - Sid: BrowserProfiles
             Effect: Allow
-            Action: [bedrock-agentcore:GetBrowserProfile, bedrock-agentcore:DeleteBrowserProfile]
-            Resource: !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser-profile/*'
+            Action:
+              - bedrock-agentcore:GetBrowserProfile
+              - bedrock-agentcore:DeleteBrowserProfile
+              - bedrock-agentcore:StartBrowserSession
+              - bedrock-agentcore:SaveBrowserSessionProfile
+            # AgentCore also authorizes profile access when a session loads or saves one.
+            Resource: !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:browser-profile/bindu_*'
           - Sid: ProvisionProfiles
             Effect: Allow
             Action: [bedrock-agentcore:CreateBrowserProfile, bedrock-agentcore:ListBrowserProfiles]
@@ -175,7 +191,7 @@ Resources:
       VersioningConfiguration: {Status: Enabled}
       Tags:
         - {Key: Application, Value: bindu}
-        - {Key: ExpiresOn, Value: !Ref ExpiryDate}
+        - !If [HasExpiry, {Key: ExpiresOn, Value: !Ref ExpiryDate}, !Ref 'AWS::NoValue']
   RivetObjectsPolicy:
     Type: AWS::S3::BucketPolicy
     Condition: CreateHost
@@ -301,7 +317,7 @@ Resources:
       SnapshotId: !If [RestoreState, !Ref RestoreSnapshotId, !Ref 'AWS::NoValue']
       Tags:
         - {Key: Name, Value: !Sub '${AWS::StackName}-state'}
-        - {Key: ExpiresOn, Value: !Ref ExpiryDate}
+        - !If [HasExpiry, {Key: ExpiresOn, Value: !Ref ExpiryDate}, !Ref 'AWS::NoValue']
   Instance:
     Type: AWS::EC2::Instance
     Condition: CreateHost
@@ -323,7 +339,7 @@ Resources:
           Ebs: {Encrypted: true, VolumeSize: 40, VolumeType: gp3, DeleteOnTermination: true}
       Tags:
         - {Key: Name, Value: !Sub '${AWS::StackName}-host'}
-        - {Key: ExpiresOn, Value: !Ref ExpiryDate}
+        - !If [HasExpiry, {Key: ExpiresOn, Value: !Ref ExpiryDate}, !Ref 'AWS::NoValue']
       UserData:
         Fn::Base64: !Sub |
           #!/bin/bash

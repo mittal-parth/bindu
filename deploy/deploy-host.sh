@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Called on the EC2 host using an authorized SSM session after the live gates.
+# Start a reviewed production build on the EC2 host using an authorized SSM session.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ "${1:-}" != "--verified-live-gates" ]]; then
-  echo "Refusing public deployment until live provider and OAuth gates pass." >&2
+if [[ "${1:-}" != "--production" && "${1:-}" != "--verified-live-gates" ]]; then
+  echo "Pass --production to deploy the public OAuth build." >&2
   exit 1
 fi
 if [[ "$(id -u)" != 0 ]]; then
