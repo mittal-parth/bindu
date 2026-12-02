@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Credential-free checks against Bindu's own deployed origin, after the DNS gate.
 set -euo pipefail
-origin=https://bot.mittalparth.dev
-redirect=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{redirect_url}' http://bot.mittalparth.dev/)
+origin=https://bots.mittalparth.dev
+redirect=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{redirect_url}' http://bots.mittalparth.dev/)
 [[ "$redirect" == "$origin/" ]] || { echo 'HTTP did not redirect to the configured HTTPS origin' >&2; exit 1; }
 curl --fail --silent --show-error --max-time 15 "$origin/api/health" >/dev/null
 landing=$(curl --fail --silent --show-error --max-time 15 "$origin/")

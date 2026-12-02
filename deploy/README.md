@@ -84,7 +84,7 @@ From the development app, check that a real browser can sign into a dedicated te
 
    This creates a mode-0600 environment file under `/run/bindu` (host memory-backed runtime storage), validates config without displaying it, builds pinned base images with a frozen lockfile, and waits for health. Only the private backend and Rivet control plane receive relevant credentials. Restrict host/SSM and Docker access: container env values are visible to a host administrator. Re-run secret preparation after a reboot or rotation; do not print `docker compose config` or inspect private container environments.
 
-5. With explicit DNS authorization, use the stack's `ElasticIp` to add a DNS-only A record named `bot` at Cloudflare for `mittalparth.dev`. Configure Supabase Site URL `https://bot.mittalparth.dev` and exact callback `https://bot.mittalparth.dev/auth/callback`; configure Google OAuth with the Supabase provider callback and disable password authentication/registration at Supabase in production. Register the origin with Composio if needed. Caddy obtains HTTPS automatically once DNS and the public route work.
+5. With explicit DNS authorization, use the stack's `ElasticIp` to add a DNS-only A record named `bots` at Cloudflare for `mittalparth.dev`. Configure Supabase Site URL `https://bots.mittalparth.dev` and exact callback `https://bots.mittalparth.dev/auth/callback`; configure Google OAuth with the Supabase provider callback and disable password authentication/registration at Supabase in production. Register the origin with Composio if needed. Caddy obtains HTTPS automatically once DNS and the public route work.
 
 ## Release acceptance
 
