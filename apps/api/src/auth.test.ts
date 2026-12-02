@@ -5,6 +5,9 @@ import { verifyOwner } from "./auth.js";
 
 let server: Server;
 let env: NodeJS.ProcessEnv;
+const tokenWithMethod = (method: string) => `header.${Buffer.from(JSON.stringify({amr:[{method}]})).toString("base64url")}.signature`;
+const oauthToken = tokenWithMethod("oauth");
+const passwordToken = tokenWithMethod("password");
 beforeAll(async () => {
   server = createServer((req, res) => {
     if (req.url !== "/auth/v1/user" || req.headers.apikey !== "test-publishable-key") {
@@ -12,7 +15,7 @@ beforeAll(async () => {
       return;
     }
     const token = req.headers.authorization;
-    const subject = token === "Bearer alice-token" || token === "Bearer alice-refreshed-token"
+    const subject = ["alice-token", "alice-refreshed-token", oauthToken, passwordToken].some(value => token === `Bearer ${value}`)
       ? "alice-subject" : token === "Bearer bob-token" ? "bob-subject" : undefined;
     if (!subject) {
       res.writeHead(401).end();
@@ -29,6 +32,13 @@ beforeAll(async () => {
     NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${address.port}`,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "test-publishable-key",
   };
+});
+
+test("production rejects password sessions from the same Supabase project", async () => {
+  const production = { ...env, BINDU_AUTH_MODE: "oauth" };
+  expect(await verifyOwner(`Bearer ${oauthToken}`, production)).toBe(await verifyOwner(`Bearer ${passwordToken}`, env));
+  expect(await verifyOwner(`Bearer ${passwordToken}`, production)).toBeNull();
+  expect(await verifyOwner("Bearer alice-token", production)).toBeNull();
 });
 afterAll(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

@@ -1,5 +1,6 @@
 /** Supabase binds sessions to cookies. Pages verify claims before rendering user content. */
 import { createServerClient } from "@supabase/ssr";
+import { hasSupabaseOAuthMethod } from "@bindu/contracts";
 import { cookies } from "next/headers";
 import { authMode, fixtureAccount, fixtureCookie, supabaseConfig, type Account, type ClientAuth } from "./gate";
 
@@ -21,7 +22,8 @@ export async function createClient() {
   });
 }
 export async function currentAccount(): Promise<{ account: Account; clientAuth: ClientAuth } | null> {
-  if (authMode() === "fixture") {
+  const mode = authMode();
+  if (mode === "fixture") {
     const account = fixtureAccount((await cookies()).get(fixtureCookie)?.value);
     return account ? { account, clientAuth: { mode: "fixture", token: `fixture-${account.id}` } } : null;
   }
@@ -31,6 +33,7 @@ export async function currentAccount(): Promise<{ account: Account; clientAuth: 
     const supabase = await createClient();
     const { data, error } = await supabase.auth.getClaims();
     if (error || typeof data?.claims.sub !== "string") return null;
+    if (mode === "oauth" && !hasSupabaseOAuthMethod(data.claims.amr)) return null;
     const account = { id: data.claims.sub, label: typeof data.claims.email === "string" ? data.claims.email : "My account" };
     return { account, clientAuth: { mode: "supabase", config } };
   } catch {
