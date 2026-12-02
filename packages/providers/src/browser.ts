@@ -33,7 +33,7 @@ async function fixtureServer(): Promise<{ server: Server; url: string }> {
     }
     const signedIn = /(?:^|;\s*)fixture-auth=1(?:;|$)/.test(req.headers.cookie ?? "");
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(`<!doctype html><html><head><title>Bindu fixture</title><style>body{font-family:system-ui;background:#f6f4ff;display:grid;place-content:center;height:100vh;margin:0}main{background:white;padding:40px;border-radius:16px;box-shadow:0 12px 40px #dcd6ed}button{background:#553c9a;border:0;color:white;border-radius:8px;padding:12px 24px}</style></head><body><main><h1>Browser fixture</h1>${signedIn ? '<p data-testid="authenticated">Signed in to the fixture account.</p>' : '<form method="POST" action="/login"><p>This is a local test account.</p><button type="submit">Sign in to fixture</button></form>'}</main></body></html>`);
+    res.end(`<!doctype html><html><head><title>Bindu demo</title><style>body{font-family:system-ui;background:#f6f4ff;display:grid;place-content:center;height:100vh;margin:0}main{background:white;padding:40px;border-radius:16px;box-shadow:0 12px 40px #dcd6ed}button{background:#553c9a;border:0;color:white;border-radius:8px;padding:12px 24px}</style></head><body><main><h1>Browser demo</h1>${signedIn ? '<p data-testid="authenticated">Signed in to the demo account.</p>' : '<form method="POST" action="/login"><p>This is a local test account.</p><button type="submit">Sign in to demo account</button></form>'}</main></body></html>`);
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -155,7 +155,7 @@ export class BrowserService {
     return this.run(ownerId, id, async active => {
       if (active.session.status !== "taken-over") throw new ProviderError(409, "Take over the browser first");
       if (!(await active.page.getByTestId("authenticated").isVisible())) {
-        await active.page.getByRole("button", { name: "Sign in to fixture" }).click();
+        await active.page.getByRole("button", { name: "Sign in to demo account" }).click();
       }
       await active.page.getByTestId("authenticated").waitFor();
       await this.record(active);

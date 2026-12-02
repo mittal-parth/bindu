@@ -1,25 +1,28 @@
 "use client";
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowUp, LoaderCircle, Plug, ShieldCheck, Square } from "lucide-react";
+import { ArrowUp, LoaderCircle, Monitor, Plug, ShieldCheck, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib/api";
 import type { Approval, Bot, Run } from "@/lib/contracts";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotAvatar } from "./bot-avatar";
 import { defaultAvatar } from "@bindu/contracts/avatar";
 import { BrowserPanel } from "./browser-panel";
+import { SchedulesPanel } from "./schedules-panel";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { ConnectionPanel } from "./connection-panel";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "./ai-elements/conversation";
 import { Message, MessageContent } from "./ai-elements/message";
 
-export function Chat({ api, bot, fixture, onPreview }: { api: ApiClient; bot: Bot; fixture: boolean; onPreview: (preview: string) => void }) {
+export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview }: { api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void; onPreview: (preview: string) => void }) {
   const [runs, setRuns] = useState<Run[]>();
   const [prompt, setPrompt] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [connections, setConnections] = useState(false);
+  const [screenOpen, setScreenOpen] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const path = `${botPath(bot.id)}/runs`;
   // Poll only the inexpensive run index, so a newly fired schedule appears
@@ -64,12 +67,14 @@ export function Chat({ api, bot, fixture, onPreview }: { api: ApiClient; bot: Bo
     } catch (cause) { setError(message(cause)); }
     finally { setPending(false); promptRef.current?.focus(); }
   }
-  return <section aria-label={`Chat with ${bot.name}`} className="flex min-w-0 flex-1 flex-col">
+  return <>
+  <section aria-label={`Chat with ${bot.name}`} className="flex min-w-0 flex-1 flex-col">
     <Conversation className="min-h-0">
-      {runs?.length === 0 ? <ConversationEmptyState icon={<BotAvatar avatar={bot.avatar ?? defaultAvatar} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
+      {runs?.length === 0 && !pending ? <ConversationEmptyState icon={<BotAvatar avatar={bot.avatar ?? defaultAvatar} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
         <ConversationContent className="mx-auto w-full max-w-3xl gap-8 px-4 py-6">
           {runs === undefined && !error && <p className="text-center text-sm text-muted-foreground">Loading conversation…</p>}
-          {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} fixture={fixture} />)}
+          {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} />)}
+          {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
           {connections && <ConnectionPanel api={api} fixture={fixture} onClose={() => setConnections(false)} />}
         </ConversationContent>}
       <ConversationScrollButton aria-label="Scroll to latest message" />
@@ -89,10 +94,57 @@ export function Chat({ api, bot, fixture, onPreview }: { api: ApiClient; bot: Bo
       </form>
       <p className="mt-2 text-center text-[11px] text-muted-foreground">Bindu keeps working even when you leave.</p>
     </div>
-  </section>;
+  </section>
+  {showDetails && <SchedulesPanel api={api} bot={bot} onClose={onCloseDetails}>
+    <div className="border-t px-4 py-4">
+      <h2 className="mb-2 text-sm font-semibold">Screen</h2>
+      <Button className="w-full justify-start" variant="outline" onClick={() => setScreenOpen(true)}><Monitor /> See bot’s screen</Button>
+    </div>
+  </SchedulesPanel>}
+  {screenOpen && <ScreenDialog api={api} bot={bot} runs={runs ?? []} fixture={fixture} onClose={() => setScreenOpen(false)} />}
+  </>;
 }
 
-function RunCard({ api, bot, run, fixture }: { api: ApiClient; bot: Bot; run: Run; fixture: boolean }) {
+function ScreenDialog({ api, bot, runs, fixture, onClose }: { api: ApiClient; bot: Bot; runs: Run[]; fixture: boolean; onClose: () => void }) {
+  const [selectedId, setSelectedId] = useState<string | undefined>(runs.at(-1)?.id);
+  const selected = runs.find((run) => run.id === selectedId) ?? runs.at(-1);
+  return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <DialogContent className="flex h-svh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none">
+      <DialogHeader className="shrink-0 border-b px-5 py-3 pr-12">
+        <DialogTitle>{bot.name}’s screen</DialogTitle>
+        <DialogDescription>Watch your bot work, or take control when needed.</DialogDescription>
+        {runs.length > 1 && <select aria-label="Browser run" className="mt-2 max-w-sm truncate rounded-md border bg-background px-2 py-1 text-sm" value={selected?.id ?? ""} onChange={(event) => setSelectedId(event.target.value)}>
+          {[...runs].reverse().map((run) => <option key={run.id} value={run.id}>{run.prompt.slice(0,100)}</option>)}
+        </select>}
+      </DialogHeader>
+      {selected ? <ScreenRun key={selected.id} api={api} run={selected} fixture={fixture} /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Send a message to start working with your bot.</div>}
+    </DialogContent>
+  </Dialog>;
+}
+
+function ScreenRun({ api, run, fixture }: { api: ApiClient; run: Run; fixture: boolean }) {
+  const { events, connection } = useRunEvents(api, run);
+  const sessions = events.flatMap((event) => event.type === "browser" ? [event.session] : []);
+  const artifacts = events.flatMap((event) => event.type === "artifact" ? [event.artifact] : []);
+  if (connection === "connecting" && !events.length) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading screen…</div>;
+  return <BrowserPanel api={api} run={run} initialSession={sessions.at(-1)} initialArtifacts={artifacts} fixture={fixture} />;
+}
+
+/** A separate animated activity line under the last message, independent of the pointer. */
+function ThinkingIndicator({ bot, state, label, children }: { bot: Bot; state: "thinking" | "working" | "waiting"; label: string; children?: React.ReactNode }) {
+  const [look, setLook] = useState({x:0,y:0});
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => setLook({x:Math.random()*2-1,y:Math.random()*1.2-0.6}), 1400);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <div role="status" data-testid="turn-activity" data-activity-state={state} data-look={`${look.x.toFixed(2)},${look.y.toFixed(2)}`} className="flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
+    <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={40} state={state === "thinking" ? "idle" : state} followPointer={false} lookAt={look} />
+    <span>{label}</span>{children}
+  </div>;
+}
+
+function RunCard({ api, bot, run }: { api: ApiClient; bot: Bot; run: Run }) {
   const { events, connection, failure } = useRunEvents(api, run);
   const [actionError, setActionError] = useState<string>();
   const [stopping, setStopping] = useState(false);
@@ -105,8 +157,6 @@ function RunCard({ api, bot, run, fixture }: { api: ApiClient; bot: Bot; run: Ru
   for (const approval of Object.values(overrides ?? {})) if (approvals.get(approval.id)?.status === "pending") approvals.set(approval.id, approval);
   const errors = events.flatMap((event) => event.type === "error" ? [event.message] : []);
   const terminal = terminalStatuses.has(currentStatus);
-  const browserEvents = events.flatMap((event) => event.type === "browser" ? [event.session] : []);
-  const artifacts = events.flatMap((event) => event.type === "artifact" ? [event.artifact] : []);
   async function stop() {
     setStopping(true);
     try { await api.json<Run>(`${runPath(bot.id, run.id)}/cancel`, post()); }
@@ -119,22 +169,25 @@ function RunCard({ api, bot, run, fixture }: { api: ApiClient; bot: Bot; run: Ru
   }
   return <article id={`run-${run.id}`} className="scroll-mt-4 space-y-4">
     <Message from="user"><MessageContent className="whitespace-pre-wrap break-words">{run.prompt}</MessageContent></Message>
-    <div className="flex items-start gap-2.5">
-      <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={30} state={terminal ? "idle" : currentStatus === "waiting" ? "waiting" : currentStatus === "running" && text ? "working" : "thinking"} />
+    {(text || approvals.size > 0 || terminal) && <div className="flex items-start gap-2.5">
+      <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={30} />
       <div className="min-w-0 flex-1 space-y-3">
         <div className="flex items-baseline gap-2"><span className="text-sm font-semibold">{bot.name}</span><time dateTime={run.createdAt} className="text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>
         {text && <Message from="assistant"><MessageContent className="max-w-full whitespace-pre-wrap break-words" data-testid="assistant-reply">{text}</MessageContent></Message>}
         {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}
-        {(fixture || browserEvents.length > 0 || artifacts.length > 0) && <BrowserPanel key={run.id} api={api} run={run} initialSession={browserEvents.at(-1)} initialArtifacts={artifacts} fixture={fixture} />}
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {!terminal && <><span className="turn-status-dot" /><span>{currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Queued" : text ? "Working…" : "Thinking…"}</span><Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button></>}
           {terminal && currentStatus !== "completed" && <span className="capitalize">{currentStatus}</span>}
           {connection === "reconnecting" && <span>Reconnecting…</span>}
           {connection === "connecting" && terminal && !text && <span>Loading reply…</span>}
         </div>
         {(errors.length > 0 || failure || actionError) && <div role="alert" className="text-sm text-destructive">{[...errors, failure, actionError].filter(Boolean).join(" ")}</div>}
       </div>
-    </div>
+    </div>}
+    {!terminal && <ThinkingIndicator bot={bot}
+      state={currentStatus === "waiting" ? "waiting" : text ? "working" : "thinking"}
+      label={currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Getting ready…" : text ? "Working…" : "Thinking…"}>
+      <Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button>
+    </ThinkingIndicator>}
   </article>;
 }
 

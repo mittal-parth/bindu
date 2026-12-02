@@ -71,7 +71,7 @@ export class ConnectionService {
     return this.transaction(ownerId, async account => {
       const current = this.requireConnection(account, connectionId);
       return {
-        messages: [{ subject: "Welcome to the fixture inbox", body: "This test message is not from an external account." }],
+        messages: [{ subject: "Welcome to the demo inbox", body: "This test message is not from an external account." }],
         drafts: current.drafts,
       };
     });

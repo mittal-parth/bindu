@@ -20,7 +20,7 @@ export function Landing({ mode, notice }: { mode: AuthMode; notice?: string }) {
       {mode === "oauth" && <form className="mt-8 w-full" action={signInWithGoogle}><Button type="submit" variant="outline" className="h-10 w-full">Sign in with Google</Button></form>}
       {mode === "development" && <DevSignIn />}
       {mode === "fixture" && <form action={signInFixture} className="mt-8 grid w-full gap-3">
-        <p className="text-center text-xs text-muted-foreground">Local testing · fixture accounts only</p>
+        <p className="text-center text-xs text-muted-foreground">Demo mode · local test accounts</p>
         <Button name="user" value="alice" type="submit" className="h-10">Continue as Alice</Button>
         <Button name="user" value="bob" type="submit" className="h-10" variant="outline">Continue as Bob</Button>
       </form>}

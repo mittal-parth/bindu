@@ -11,7 +11,6 @@ import { signOut } from "@/app/auth/actions";
 import { AvatarPicker, BotAvatar } from "./bot-avatar";
 import { defaultAvatar, type BotAvatar as ChosenAvatar } from "@bindu/contracts/avatar";
 import { Chat } from "./chat";
-import { SchedulesPanel } from "./schedules-panel";
 import { ThemeToggle } from "./theme-toggle";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -85,7 +84,7 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
       </header>
       {error ? <p role="alert" className="px-5 py-3 text-sm text-destructive">{error}</p> : null}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {active ? <Chat key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"} onPreview={(preview) => setPreviews((previous) => ({ ...previous, [active.id]: preview }))} /> :
+        {active ? <Chat key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"} showDetails={schedules} onCloseDetails={() => setSchedules(false)} onPreview={(preview) => setPreviews((previous) => ({ ...previous, [active.id]: preview }))} /> :
           <main className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center">
             <BotAvatar avatar={defaultAvatar} size={100} />
             {bots === undefined ? <p className="text-sm text-muted-foreground">{error ? "Could not open Bindu." : "Loading your bots…"}</p> : initialBotId ? <><h2 className="font-semibold">Bot not found</h2><Link href="/" className="text-sm underline">Return to your bots</Link></> : <>
@@ -93,7 +92,6 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
               <Button onClick={() => setModal("new")}><Plus /> New bot</Button>
             </>}
           </main>}
-        {schedules && active && <SchedulesPanel key={active.id} api={api} bot={active} onClose={() => setSchedules(false)} />}
       </div>
     </section>
     {modal && <BotForm key={modal} existing={modal === "edit" ? active : undefined} onSave={save} onClose={() => setModal(null)} />}

@@ -1,15 +1,16 @@
 "use client";
 /** Companion's right-hand schedule panel. Schedule edits happen through chat. */
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CircleCheckIcon, CircleIcon, XIcon } from "lucide-react";
 import { type ApiClient, botPath, patch, message } from "@/lib/api";
 import type { Bot, Schedule } from "@/lib/contracts";
 import { BotAvatar } from "./bot-avatar";
+import { describeSchedule, describeTimeZone } from "@bindu/contracts/schedule";
 import { defaultAvatar } from "@bindu/contracts/avatar";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/switch";
 
-export function SchedulesPanel({ api, bot, onClose }: { api: ApiClient; bot: Bot; onClose: () => void }) {
+export function SchedulesPanel({ api, bot, onClose, children }: { api: ApiClient; bot: Bot; onClose: () => void; children?: ReactNode }) {
   const [rows, setRows] = useState<Schedule[]>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<string>();
@@ -45,12 +46,13 @@ export function SchedulesPanel({ api, bot, onClose }: { api: ApiClient; bot: Bot
       <ul>{rows?.map((row) => <li key={row.id} className="flex items-start gap-2 border-t px-4 py-4">
         {row.enabled ? <CircleCheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : <CircleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
         <div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{row.prompt}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{row.enabled ? row.cron : "Paused"} · {row.timezone}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{!row.enabled && "Paused · "}{describeSchedule(row.cron)} · {describeTimeZone(row.timezone)}</p>
           <p className="mt-1 text-xs text-muted-foreground">Next run: {formatWhen(row.nextRunAt, row.timezone)}</p>
           <p className="mt-1 text-xs text-muted-foreground">Last result: {row.lastRunId ? <a href={`#run-${row.lastRunId}`} className="underline">View run</a> : "None yet"}</p>
         </div>
         <Switch aria-label={`${row.enabled ? "Disable" : "Enable"} ${row.prompt}`} checked={row.enabled} disabled={pending !== undefined} onCheckedChange={(checked) => void toggle(row, checked)} />
       </li>)}</ul>
+      {children}
     </div>
   </aside>;
 }

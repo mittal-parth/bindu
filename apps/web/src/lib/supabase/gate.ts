@@ -16,7 +16,7 @@ export function supabaseConfig(): SupabaseConfig | null {
 }
 export function fixtureAccount(user: string | undefined): Account | null {
   if (authMode() !== "fixture") return null;
-  if (user === "alice" || user === "bob") return { id: user, label: user === "alice" ? "Alice (fixture)" : "Bob (fixture)" };
+  if (user === "alice" || user === "bob") return { id: user, label: user === "alice" ? "Alice (demo)" : "Bob (demo)" };
   return null;
 }
 export function publicOrigin(): URL {
