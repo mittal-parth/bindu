@@ -1,13 +1,30 @@
 # Bindu
 
-A web-first personal assistant with persistent conversations, durable run events,
-scheduled work, approval-gated connected accounts and browser takeover.
+Bindu is a personal AI assistant that keeps working after you close the tab.
 
-See [PLAN.md](PLAN.md) for the implementation plan and release gates.
+## Why build it?
 
-## Local fixture development
+- Give an assistant recurring work, like a morning brief, without asking every day.
+- Pick up where you left off and step in when a task needs your help.
 
-Use Node 24 and the pnpm version pinned in the root package manifest.
+## Features
+
+- Create bots with their own instructions, chat history, and schedules.
+- Read streaming replies with Markdown, including links, lists, tables, and code.
+- Ask a bot to schedule work in chat. Pause or resume it from the schedule panel.
+- Connect Gmail, read inbox previews, and approve drafts before they’re created.
+- Watch a browser session, take control, and view screenshots or replays.
+- Reopen chat to see updates from runs that kept going in the background.
+
+## Data flow
+
+![Hand-drawn chat data flow. Web chat sends a message through the Bindu API to the agent. The agent calls the AI model and saves updates for the API to stream back. Schedules can also start runs.](docs/chat-data-flow.svg)
+
+[Editable Excalidraw diagram](docs/chat-data-flow.excalidraw)
+
+## Run locally
+
+Use Node.js 24 and pnpm 11.25.0.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -15,45 +32,21 @@ pnpm --filter @bindu/providers exec playwright install chromium
 pnpm dev:fixture
 ```
 
-Open `http://localhost:3000`. The explicit fixture mode supplies two isolated
-test identities and credential-free model, account and browser providers.
-The local API listens on port 3001. Fixture identity tokens are intentionally
-not secrets and must never be deployed to a public origin.
+- Open [localhost:3000](http://localhost:3000) and pick a test account. This mode uses demo data and needs no API keys.
+- For live development sign-in, export the Supabase settings from [.env.example](.env.example), use a pre-created email/password account, and run `pnpm dev`.
+- To use the live model, set `BINDU_MODEL_PROVIDER=sarvam` and export `SARVAM_API_KEY`. See the [runtime notes](docs/runtime-gate.md) and [provider setup](packages/providers/README.md).
 
-For real development authentication, configure the Supabase URL and publishable
-key, a pre-created email/password test user, and the provider settings listed
-in [.env.example](.env.example). Pass the settings as environment variables to
-the processes (or load an untracked local environment file before starting).
-Do not commit credentials.
+## Tech stack
 
-## Checks
+- **Web** · Next.js, React, TypeScript, Tailwind CSS, and Streamdown
+- **Agent** · Rivet Actors, Pi Durable, and Sarvam GLM 5.3
+- **Sign-in and tools** · Supabase Auth, Playwright, AWS AgentCore Browser, and Composio Gmail
+- **Deployment** · Docker Compose, Caddy, and AWS
 
-```sh
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm test:integration
-pnpm test:browser
-```
+## What’s upcoming
 
-The fixture suite does not require paid provider credentials. For container-based
-local checks, run `bash deploy/smoke-local.sh`; Compose routes web and
-authenticated API traffic through Caddy on localhost.
+- Dedicated web search. Chat has browser controls today.
+- Deployed checks for OAuth, browser recordings, and recovery after a host restart.
+- Slack and Discord channels.
 
-## Live model development
-
-The selected harness is Pi Durable (1.7.0) with Sarvam's `glm5.3`.
-To run it locally with the development/fixture identity and safe, bot-scoped
-schedule tools, set `BINDU_MODEL_PROVIDER=sarvam` and provide
-`SARVAM_API_KEY`; keep the other settings appropriate for local development.
-Run `pnpm dev` (not `pnpm dev:fixture`, which deliberately selects all fixtures).
-This mode makes paid model requests.
-
-See [the runtime gate](docs/runtime-gate.md) for the exact smoke commands,
-recovery boundaries and model verification results. See the
-[deployment runbook](deploy/README.md) for AWS and production release gates.
-
-Native AgentCore and Composio provider integration, real Supabase sign-in,
-and production storage and host recovery are not verified by the fixture stack.
-Do not treat the local pilot as a verified production deployment.
+[Implementation plan](PLAN.md) · [Deployment guide](deploy/README.md)
