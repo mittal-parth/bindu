@@ -1,6 +1,6 @@
 # Bindu deployment and recovery
 
-This is the planned single-host pilot path. **The local fixture build is not a production release.** The Pi Durable/Sarvam model gate passed with the pinned RivetKit 3.1.1 and Pi 1.7.0 stack (see [runtime gate evidence](../docs/runtime-gate.md)). Public deployment still depends on implementing and proving the AgentCore and Composio providers, confirming AWS region/quotas and storage recovery, and configuring Supabase OAuth. The provider boundary rejects unsupported live browser/tool modes rather than substituting fixture data. No AWS resources, DNS records, or production provider settings are created by CI.
+The single-host AWS pilot uses Pi Durable with Sarvam, AgentCore Browser with private recordings, Composio Gmail, and Supabase OAuth. See the [runtime gate evidence](../docs/runtime-gate.md) and [provider runbook](../packages/providers/README.md) for the live smoke commands. CI verifies the local fixture build. Run the production acceptance checks against the deployed origin and confirm storage recovery before inviting other users.
 
 ## Credential-free local Compose
 
@@ -52,10 +52,10 @@ Stack outputs `AgentCoreBrowserIdentifier` and `ArtifactsBucket` supply the loca
 
 From the development app, check that a real browser can sign into a dedicated test site via takeover, save the profile, close, and reopen the authenticated page; verify a screenshot, recording playback, and denial of another user's Live View and artifact access. Record the observed AWS session expiration, recording format/replay path and profile behavior. Do not promise inline MP4 downloads until tested. Stop the test sessions and clean up the specifically created test profiles.
 
-## AWS public host (after the live gates)
+## AWS public host
 
 1. Create a private Secrets Manager JSON secret in the staging account. Required string keys: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SARVAM_API_KEY`, `COMPOSIO_API_KEY`, `RIVET_TOKEN` (generate a strong token). Use the default Secrets Manager encryption key or explicitly authorize decryption of a customer-managed key; never put secret contents into CloudFormation parameters.
-2. Update the reviewed stack after the live gates with `DeployHost=true AppSecretArn=<secret-arn>`, keeping the same browser name and region. Preview and approve the change set. The template creates a public subnet and only opens TCP 80/443, a single EC2 instance with IMDSv2, SSM access, an Elastic IP, a separately encrypted gp3 EBS volume, versioned private Rivet object storage and a private CloudWatch log group. Bootstrap installs the pinned Docker Compose version and mounts the volume at `/srv/bindu/state`; Docker requires that mount before starting. The API and control plane share only the private Docker network; the host role supplies short-lived AWS credentials to trusted containers. Do not schedule arbitrary untrusted containers on this host.
+2. Update the reviewed stack with `DeployHost=true AppSecretArn=<secret-arn> ExpiryDate=`, keeping the same browser name and region. A blank expiry removes the staging review tag from the persistent stack. Preview and review the change set. The template creates a public subnet and only opens TCP 80/443, a single EC2 instance with IMDSv2, SSM access, an Elastic IP, a separately encrypted gp3 EBS volume, versioned private Rivet object storage and a private CloudWatch log group. Bootstrap installs the pinned Docker Compose version and mounts the volume at `/srv/bindu/state`. Docker requires that mount before starting. The API and control plane share only the private Docker network. The host role supplies short-lived AWS credentials to trusted containers. Do not schedule arbitrary untrusted containers on this host.
 3. Obtain stack outputs without exposing secret values:
 
    ```sh
@@ -63,28 +63,39 @@ From the development app, check that a real browser can sign into a dedicated te
      --query 'Stacks[0].Outputs' --output table
    ```
 
-   Use Systems Manager to access the host and transfer a reviewed **clean Git commit** to the host through the authorized repository access path. Verify bootstrap succeeded and `mountpoint /srv/bindu/state` before deploying. Never copy the local `.env` or Git credentials into images.
+   Publish a GitHub Release for the reviewed commit. Use a prerelease during production acceptance. Record the release tag and full commit SHA, then use Systems Manager to access the host. In the Bindu checkout, fetch the release tag from the configured GitHub origin and confirm that it resolves to the recorded commit before building.
+
+   ```sh
+   git fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"
+   test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$RELEASE_SHA"
+   git checkout --detach "$RELEASE_SHA"
+   mountpoint /srv/bindu/state
+   ```
+
+   Keep the local `.env` and Git credentials out of the build context.
 4. Prepare the host environment with the stack outputs as arguments (only ARN/names/region, not secret values). Inside the host as administrator:
 
    ```sh
    python3 deploy/prepare-env.py --secret-arn "$APP_SECRET_ARN" --region "$AWS_REGION" \
      --browser-id "$BROWSER_ID" --artifacts-bucket "$ARTIFACTS_BUCKET" \
      --rivet-bucket "$RIVET_BUCKET" --log-group "$LOG_GROUP"
-   bash deploy/deploy-host.sh --verified-live-gates
+   bash deploy/deploy-host.sh --production
    ```
 
    This creates a mode-0600 environment file under `/run/bindu` (host memory-backed runtime storage), validates config without displaying it, builds pinned base images with a frozen lockfile, and waits for health. Only the private backend and Rivet control plane receive relevant credentials. Restrict host/SSM and Docker access: container env values are visible to a host administrator. Re-run secret preparation after a reboot or rotation; do not print `docker compose config` or inspect private container environments.
 
-5. With explicit DNS authorization, use the stack's `ElasticIp` to add a DNS-only A record named `bot` at Cloudflare for `mittalparth.dev`. Configure Supabase Site URL `https://bot.mittalparth.dev` and exact callback `https://bot.mittalparth.dev/auth/callback`; configure Google OAuth with the Supabase provider callback and disable password authentication/registration at Supabase in production. Register the origin with Composio if needed. Caddy obtains HTTPS automatically once DNS and the public route work.
+5. With explicit DNS authorization, use the stack's `ElasticIp` to add a DNS-only A record named `bots` at Cloudflare for `mittalparth.dev`. Configure Supabase Site URL `https://bots.mittalparth.dev` and exact callback `https://bots.mittalparth.dev/auth/callback`; configure Google OAuth with the Supabase provider callback and disable password authentication/registration at Supabase in production. Register the origin with Composio if needed. Caddy obtains HTTPS automatically once DNS and the public route work.
 
 ## Release acceptance
 
 Run `bash deploy/smoke-production.sh` only after deployment. Then, with an authorized dedicated test user:
 
-- Sign in through interactive OAuth; password login is disabled at both app and provider. Confirm authenticated replies stream without buffering.
+- Sign in through interactive OAuth and confirm authenticated replies stream without buffering. Verify the production API returns HTTP 401 for password sessions outside the explicitly configured test account. Disable the email provider at Supabase when a dedicated production project moves to OAuth-only access.
 - Connect the test inbox and save a browser profile through takeover. Schedule work in chat, close every client, wait for cold sleep, restart the runner before the job is due, and check one outcome in the correct conversation. Verify recorded artifacts only load for the owner.
 - Interrupt a run and confirm recovery or an explicit interrupted status; simulate a lost provider response with a committed write and confirm no unsafe retry. Disconnect SSE and confirm event cursor replay.
 - Restart the host, confirm the data mount, retained profile and transcript, then rehearse the restore procedure below. Measure downtime, loss window, cold-wake time, provider expiration, and recording access before any external users. The recovery time objective and actual recoverable data window are **not measured** yet.
+
+For a shared project, production can opt in to password acceptance for one verified test account. Set the optional `BINDU_PASSWORD_TEST_ACCOUNT` field in the runtime secret to the Bindu owner fingerprint and SHA-256 of its normalized email, separated by a colon. Keep the original login credentials with the test user. The matching email can submit the password form and the API accepts only the verified owner. Use `bash deploy/smoke-production.sh --password-test` for this configuration. To disable password testing, remove the optional field, rerender the runtime environment and redeploy.
 
 ## Recovery, replacement and cleanup
 

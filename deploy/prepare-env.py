@@ -6,6 +6,7 @@ This file is written to a private runtime directory, never stdout or the checkou
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -69,6 +70,11 @@ def main() -> None:
         if not isinstance(secret, dict):
             raise ValueError("Deployment secret must be a JSON object")
         values = {key: secret.get(key) for key in SECRET_KEYS}
+        password_account = secret.get("BINDU_PASSWORD_TEST_ACCOUNT")
+        if password_account is not None:
+            if not isinstance(password_account, str) or not re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{64}", password_account):
+                raise ValueError("Invalid BINDU_PASSWORD_TEST_ACCOUNT")
+            values["BINDU_PASSWORD_TEST_ACCOUNT"] = password_account
         values.update({
             "AWS_REGION": args.region,
             "BINDU_AGENTCORE_BROWSER_IDENTIFIER": args.browser_id,

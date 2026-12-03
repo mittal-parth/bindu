@@ -8,8 +8,9 @@ services:
         awslogs-group: ${BINDU_LOG_GROUP:?Required}
         awslogs-stream: api
     environment:
-      BINDU_PUBLIC_ORIGIN: https://bot.mittalparth.dev
+      BINDU_PUBLIC_ORIGIN: https://bots.mittalparth.dev
       BINDU_AUTH_MODE: oauth
+      BINDU_PASSWORD_TEST_ACCOUNT: ${BINDU_PASSWORD_TEST_ACCOUNT:-}
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Required}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Required}
       BINDU_MODEL_PROVIDER: sarvam
@@ -36,8 +37,9 @@ services:
         awslogs-group: ${BINDU_LOG_GROUP:?Required}
         awslogs-stream: web
     environment:
-      BINDU_PUBLIC_ORIGIN: https://bot.mittalparth.dev
+      BINDU_PUBLIC_ORIGIN: https://bots.mittalparth.dev
       BINDU_AUTH_MODE: oauth
+      BINDU_PASSWORD_TEST_ACCOUNT: ${BINDU_PASSWORD_TEST_ACCOUNT:-}
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Required}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:?Required}
   caddy:
@@ -48,7 +50,7 @@ services:
         awslogs-group: ${BINDU_LOG_GROUP:?Required}
         awslogs-stream: caddy
     environment:
-      BINDU_HOST: bot.mittalparth.dev
+      BINDU_HOST: bots.mittalparth.dev
     ports: !override
       - "80:80"
       - "443:443"

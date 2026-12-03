@@ -2,19 +2,31 @@
 /** Server actions restrict password or fixture login to their configured mode. */
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { passwordTestAccount, passwordTestEmailHash, supabaseOwnerId } from "@bindu/contracts/auth";
 import { createClient } from "@/lib/supabase/server";
-import { authMode, fixtureAccount, fixtureCookie, publicOrigin } from "@/lib/supabase/gate";
+import { authMode, fixtureAccount, fixtureCookie, publicOrigin, supabaseConfig } from "@/lib/supabase/gate";
 export type SignInState = { error: string };
 export async function signInWithPassword(_previous: SignInState, data: FormData): Promise<SignInState> {
-  if (authMode() !== "development") return { error: "Password sign-in is disabled." };
+  const mode = authMode();
+  const testAccount = mode === "oauth" ? passwordTestAccount(process.env.BINDU_PASSWORD_TEST_ACCOUNT) : null;
+  if (mode !== "development" && !testAccount) return { error: "Password sign-in is disabled." };
   const email = data.get("email"), password = data.get("password");
   if (typeof email !== "string" || !email.trim() || typeof password !== "string" || !password) {
     return { error: "Enter an email and a password." };
   }
+  if (testAccount && passwordTestEmailHash(email) !== testAccount.emailHash) {
+    return { error: "That email and password did not sign in." };
+  }
   try {
+    const config = supabaseConfig();
+    if (!config) return { error: "Sign-in is not available." };
     const supabase = await createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     if (error) return { error: "That email and password did not sign in." };
+    if (testAccount && (!data.user || supabaseOwnerId(new URL("/auth/v1", config.url).toString(), data.user.id) !== testAccount.ownerId)) {
+      await supabase.auth.signOut({ scope: "local" });
+      return { error: "That email and password did not sign in." };
+    }
   } catch {
     return { error: "Sign-in is not available." };
   }

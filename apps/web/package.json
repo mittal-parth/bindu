@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/prepare-browser-assets.mjs && next dev",
+    "build": "node scripts/prepare-browser-assets.mjs && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
@@ -12,18 +12,25 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@babel/runtime": "8.1.4",
+    "@bindu/contracts": "workspace:*",
+    "@cloudscape-design/components": "3.0.1430",
+    "@cloudscape-design/design-tokens": "3.0.120",
+    "@cloudscape-design/global-styles": "1.0.72",
+    "@rrweb/replay": "2.3.1",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.0",
+    "bedrock-agentcore": "0.6.0",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "lucide-react": "1.70.0",
     "next": "16.4.5",
+    "open-bot-avatar": "0.5.2",
+    "prop-types": "15.8.1",
     "radix-ui": "1.8.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "use-stick-to-bottom": "1.1.6",
-    "@bindu/contracts": "workspace:*",
-    "open-bot-avatar": "0.5.2"
+    "use-stick-to-bottom": "1.1.6"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
@@ -31,10 +38,10 @@
     "@types/node": "24.10.0",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.4.5",
     "tailwindcss": "4.3.5",
     "tsx": "4.22.0",
-    "typescript": "5.9.3",
-    "eslint": "9.39.4",
-    "eslint-config-next": "16.4.5"
+    "typescript": "5.9.3"
   }
 }

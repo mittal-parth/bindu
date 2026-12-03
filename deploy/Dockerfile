@@ -10,9 +10,12 @@ RUN pnpm install --frozen-lockfile
 FROM workspace AS api
 USER root
 # Local fixtures use actual Chromium, including in credential-free CI.
+# Bootstrap apt's HTTPS trust from Node's bundled public CAs in the slim image.
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
-    apt-get update && apt-get install -y --no-install-recommends chromium ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
+    node -p "require('node:tls').getCACertificates('bundled').join('\n')" > /tmp/apt-ca.pem && \
+    apt-get -o Acquire::https::CaInfo=/tmp/apt-ca.pem update && \
+    apt-get -o Acquire::https::CaInfo=/tmp/apt-ca.pem install -y --no-install-recommends chromium ca-certificates && \
+    rm -rf /var/lib/apt/lists/* /tmp/apt-ca.pem
 ENV BINDU_CHROMIUM_PATH=/usr/bin/chromium
 USER node
 EXPOSE 3001

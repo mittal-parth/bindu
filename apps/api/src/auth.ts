@@ -1,4 +1,16 @@
-import { createHash } from "node:crypto";
+import { productionSessionAllowed, supabaseOwnerId } from "@bindu/contracts/auth";
+
+/** Read the authentication method only after Supabase has verified the bearer token. */
+function authenticationMethods(token: string): unknown {
+  const payload = token.split(".")[1];
+  if (!payload) return undefined;
+  try {
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString()) as { amr?: unknown } | null;
+    return claims?.amr;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Authenticate with Supabase, deriving a stable ID from the configured issuer and verified subject. */
 export async function verifyOwner(header: string | null, env = process.env): Promise<string | null> {
@@ -19,5 +31,8 @@ export async function verifyOwner(header: string | null, env = process.env): Pro
   if (!response.ok) throw new Error("Authentication service unavailable");
   const user = await response.json() as { id?: unknown };
   if (typeof user.id !== "string" || !user.id) return null;
-  return createHash("sha256").update(JSON.stringify([issuer, user.id])).digest("hex");
+  const owner = supabaseOwnerId(issuer, user.id);
+  if (env.BINDU_AUTH_MODE !== "development" &&
+    !productionSessionAllowed(authenticationMethods(token), owner, env.BINDU_PASSWORD_TEST_ACCOUNT)) return null;
+  return owner;
 }

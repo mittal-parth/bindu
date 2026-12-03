@@ -30,3 +30,14 @@ test("configuration errors never echo credentials", () => {
   assert.match(problems, /RIVET_ENDPOINT/);
   assert.doesNotMatch(problems, /private-value/);
 });
+
+test("password test configuration is scoped to valid production fingerprints", () => {
+  const account = `${"a".repeat(64)}:${"b".repeat(64)}`;
+  assert.match(validateEnv({ ...fixture, BINDU_PASSWORD_TEST_ACCOUNT: account }, "web").join(), /Password testing requires/);
+  const production = {
+    ...fixture, BINDU_AUTH_MODE: "oauth", BINDU_PUBLIC_ORIGIN: "https://example.com",
+    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "test-key",
+  };
+  assert.deepEqual(validateEnv({ ...production, BINDU_PASSWORD_TEST_ACCOUNT: account }, "web"), []);
+  assert.match(validateEnv({ ...production, BINDU_PASSWORD_TEST_ACCOUNT: "not-a-fingerprint" }, "web").join(), /Password testing requires/);
+});

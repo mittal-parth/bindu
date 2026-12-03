@@ -7,6 +7,8 @@ export type OwnerState = {
   runs: Run[];
   events: RunEvent[];
   approvals: Approval[];
+  /** IDs whose decision must be resolved by the Gmail broker. */
+  gmailApprovalIds?: Record<string, true>;
   schedules: Schedule[];
   receipts: ScheduleReceipt[];
   nextEventId: number;

@@ -6,6 +6,8 @@ import { Camera, Monitor } from "lucide-react";
 import type { Artifact, BrowserSession, Run } from "@/lib/contracts";
 import { type ApiClient, message, post, runPath } from "@/lib/api";
 import { Button } from "./ui/button";
+import { AgentCoreLiveView } from "./agentcore-live-view";
+import { NativeRecording } from "./native-recording";
 
 export function BrowserPanel({ api, run, initialSession, initialArtifacts, fixture }: { api: ApiClient; run: Run; initialSession?: BrowserSession; initialArtifacts: Artifact[]; fixture: boolean }) {
   const [sessionOverride, setSession] = useState<BrowserSession>();
@@ -34,8 +36,10 @@ export function BrowserPanel({ api, run, initialSession, initialArtifacts, fixtu
       if (operation === "start") {
         setSession(await api.json<BrowserSession>(`${runPath(run.botId, run.id)}/browser`, post()));
       } else if (browserPath && operation === "close") {
-        const result = await api.json<{ session: BrowserSession; replay: Artifact }>(`${browserPath}/close`, post());
-        setSession(result.session); setArtifacts((rows) => [...rows, result.replay]);
+        const result = await api.json<{ session: BrowserSession; replay?: Artifact }>(`${browserPath}/close`, post());
+        setSession(result.session);
+        const { replay } = result;
+        if (replay) setArtifacts((rows) => [...rows, replay]);
       } else if (browserPath && operation === "screenshot") {
         const image = await api.json<Artifact>(`${browserPath}/screenshot`, post());
         setArtifacts((rows) => [...rows, image]);
@@ -48,13 +52,15 @@ export function BrowserPanel({ api, run, initialSession, initialArtifacts, fixtu
   return <section aria-label="Browser session" className="flex min-h-0 flex-1 flex-col">
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto bg-muted/30 p-4">
       {active && browserPath ? <div className="flex w-full min-h-0 flex-1 items-center justify-center">
-        <PrivateImage api={api} path={`${browserPath}/live-view`} label="Browser live view" refreshMs={1500} className="max-h-[calc(100svh-220px)] max-w-full rounded-lg border object-contain" />
+        {session.provider === "agentcore" && session.status === "taken-over" ?
+          (!pending && <AgentCoreLiveView key={browserPath} api={api} path={`${browserPath}/live-view`} />) :
+          <PrivateImage api={api} path={`${browserPath}/${session.provider === "agentcore" ? "preview" : "live-view"}`} label="Browser live view" refreshMs={session.provider === "agentcore" ? 5000 : 1500} className="max-h-[calc(100svh-220px)] max-w-full rounded-lg border object-contain" />}
       </div> : <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
         <Monitor className="size-12" />
         <p>{session?.status === "expired" ? "This session expired. Open a new browser to continue." : session?.status === "closed" ? "Browser session ended." : "Your bot’s screen will appear here."}</p>
       </div>}
       {artifacts.length > 0 && <div className="mt-4 grid w-full max-w-4xl gap-4">
-        {artifacts.map((artifact) => artifact.kind === "screenshot" ? <figure key={artifact.id} className="space-y-1"><PrivateImage api={api} path={`/artifacts/${encodeURIComponent(artifact.id)}`} label="Browser screenshot" /><figcaption className="text-xs text-muted-foreground">Screenshot · private to your account</figcaption></figure> : <Replay key={artifact.id} api={api} artifact={artifact} />)}
+        {artifacts.map((artifact) => artifact.kind === "screenshot" ? <figure key={artifact.id} className="space-y-1"><PrivateImage api={api} path={`/artifacts/${encodeURIComponent(artifact.id)}`} label="Browser screenshot" /><figcaption className="text-xs text-muted-foreground">Screenshot · private to your account</figcaption></figure> : artifact.contentType === "application/vnd.bindu.agentcore-recording+json" ? <NativeRecording key={artifact.id} api={api} artifact={artifact} /> : <Replay key={artifact.id} api={api} artifact={artifact} />)}
       </div>}
       {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
     </div>
@@ -65,9 +71,9 @@ export function BrowserPanel({ api, run, initialSession, initialArtifacts, fixtu
           {fixture && <Button size="sm" variant="outline" disabled={pending} onClick={() => void action("fixture-sign-in")}>Sign in to demo account</Button>}
           <Button disabled={pending} onClick={() => void action("hand-back")}>Hand back</Button>
         </> : <Button disabled={pending} onClick={() => void action("takeover")}>Take control</Button>}
-        <Button variant="outline" disabled={pending} onClick={() => void action("screenshot")}><Camera /> Screenshot</Button>
+        <Button variant="outline" disabled={pending || session.status === "taken-over"} onClick={() => void action("screenshot")}><Camera /> Screenshot</Button>
         <Button variant="outline" disabled={pending} onClick={() => void action("close")}>Close browser</Button>
-      </> : fixture ? <Button disabled={pending} onClick={() => void action("start")}><Monitor /> Open browser</Button> : <span className="text-sm text-muted-foreground">No active browser session.</span>}
+      </> : <Button disabled={pending} onClick={() => void action("start")}><Monitor /> Open browser</Button>}
     </footer>
   </section>;
 }
