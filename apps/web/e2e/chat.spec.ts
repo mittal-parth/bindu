@@ -1,13 +1,14 @@
 /** Ported product assertions from Companion's chat tests to the durable Bindu API. */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { avatarColors } from "@bindu/contracts/avatar";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-async function capture(page: Page, name: string) {
+async function capture(target: Page | Locator, name: string) {
   const directory = process.env.BINDU_SCREENSHOT_DIR;
   if (!directory) return;
   await mkdir(directory, { recursive: true });
-  await page.screenshot({ path: join(directory, name), animations: "disabled" });
+  await target.screenshot({ path: join(directory, name), animations: "disabled" });
 }
 
 async function signIn(page: Page, user = "Alice") {
@@ -16,6 +17,7 @@ async function signIn(page: Page, user = "Alice") {
   await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
 }
 async function createBot(page: Page, name: string) {
+  await expect(page.getByRole("button", { name: /^(New bot|Create a bot)$/i })).toHaveCount(1);
   await page.getByRole("navigation", { name: "Bots" }).getByRole("button", { name: "New bot", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByRole("button", { name: "Create bot", exact: true }).click();
@@ -64,6 +66,41 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   const unauthenticated = await request.get(`http://127.0.0.1:3001/api/bindu/bots`);
   expect(unauthenticated.status()).toBe(401);
   await second.close();
+});
+
+test("renders Markdown in assistant replies after streaming and reload", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, "Markdown assistant");
+  await send(page, [
+    "Markdown sample",
+    "",
+    "## Checklist",
+    "",
+    "- **Read** the [guide](https://example.com/guide)",
+    "",
+    "| Item | Status |",
+    "| --- | --- |",
+    "| Draft | Ready |",
+    "",
+    "```js",
+    "const ready = true;",
+    "```",
+    "",
+    "![Remote image](https://example.com/image.png)",
+  ].join("\n"));
+
+  const reply = page.getByTestId("assistant-reply");
+  await expect(reply.getByRole("heading", { name: "Checklist" })).toBeVisible();
+  await expect(reply.getByRole("listitem").locator('[data-streamdown="strong"]')).toHaveText("Read");
+  await expect(reply.getByRole("button", { name: "guide", exact: true })).toBeVisible();
+  await expect(reply.getByRole("cell", { name: "Ready" })).toBeVisible();
+  await expect(reply.locator("pre")).toContainText("const ready = true;");
+  await expect(page.getByTestId("turn-activity")).toHaveCount(0);
+  await expect(reply.locator("img")).toHaveCount(0);
+  await page.reload();
+  await expect(reply.getByRole("heading", { name: "Checklist" })).toBeVisible();
+  await expect(reply.getByRole("cell", { name: "Ready" })).toBeVisible();
+  await capture(reply, "markdown-chat.png");
 });
 
 test("schedule panel, approvals and browser artifacts", async ({ page, request }) => {
@@ -142,6 +179,174 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
 });
 
+test("long chat bubbles stay separated and the hidden transcript scrollbar still scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 650 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await signIn(page);
+  await createBot(page, "Transcript assistant");
+  const lines = Array.from({ length: 18 }, (_, index) => `Message line ${index + 1}`);
+  const prompt = [...lines, "LongUnbrokenText".repeat(15)].join("\n");
+  await send(page, prompt);
+
+  const transcript = page.getByRole("log");
+  const firstRun = transcript.locator("article").first();
+  const reply = firstRun.getByTestId("assistant-reply");
+  const user = firstRun.locator(".is-user > div");
+  await expect(reply).toBeVisible();
+  await expect(transcript.getByTestId("turn-activity")).toHaveCount(0);
+  await expect(transcript.locator("article [data-shape]")).toHaveCount(0);
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await expect(user).toHaveCSS("--chat-avatar-color", "#1f7cf2");
+  const blueTint = await user.evaluate((bubble) => getComputedStyle(bubble).backgroundColor);
+  const replyColor = await reply.evaluate((bubble) => getComputedStyle(bubble).backgroundColor);
+
+  const scroller = transcript.locator(":scope > div").first();
+  await expect(scroller).toHaveCSS("scrollbar-width", "none");
+  const distanceFromBottom = () => scroller.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
+  await expect.poll(distanceFromBottom).toBeLessThan(2);
+  await transcript.hover();
+  await page.mouse.wheel(0, -400);
+  const latest = page.getByRole("button", { name: "Scroll to latest message" });
+  await expect(latest).toBeVisible();
+  await expect.poll(distanceFromBottom).toBeGreaterThan(50);
+  await latest.click();
+  await expect.poll(distanceFromBottom).toBeLessThan(2);
+  await expect(latest).toHaveCount(0);
+
+  await send(page, "Could you summarize that in a sentence?");
+  const followUp = transcript.locator(".is-user > div").last();
+  await expect(transcript.getByTestId("assistant-reply")).toHaveCount(2);
+  await expect(transcript.getByTestId("turn-activity")).toHaveCount(0);
+
+  async function checkBubbleLayout(widthFraction: number, desktopCap = Infinity) {
+    // Read all positions in one frame while the transcript may still be scrolling.
+    const { row, right, left, next } = await firstRun.evaluate((article) => ({
+      row: article.getBoundingClientRect().toJSON(),
+      right: article.querySelector(".is-user > div")!.getBoundingClientRect().toJSON(),
+      left: article.querySelector('[data-testid="assistant-reply"]')!.getBoundingClientRect().toJSON(),
+      next: article.nextElementSibling!.querySelector(".is-user > div")!.getBoundingClientRect().toJSON(),
+    }));
+    const widthLimit = Math.min(desktopCap, row.width * widthFraction);
+    expect(right.width).toBeLessThanOrEqual(widthLimit + 1);
+    expect(left.width).toBeLessThanOrEqual(widthLimit + 1);
+    expect(right.x).toBeGreaterThan(left.x + 20);
+    expect(left.x).toBeCloseTo(row.x, 0);
+    expect(right.x + right.width).toBeCloseTo(row.x + row.width, 0);
+    expect(left.y - (right.y + right.height)).toBeGreaterThanOrEqual(16);
+    expect(next.y - (left.y + left.height)).toBeGreaterThanOrEqual(16);
+    expect(await scroller.evaluate((element) => element.scrollWidth)).toBe(await scroller.evaluate((element) => element.clientWidth));
+  }
+
+  await checkBubbleLayout(0.72, 544);
+  await page.getByRole("button", { name: "Bot settings" }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByRole("radio", { name: "Orange", exact: true }).click();
+  await settings.getByRole("button", { name: "Save settings" }).click();
+  await expect(user).toHaveCSS("--chat-avatar-color", "#ff6a1a");
+  await expect(user).not.toHaveCSS("background-color", blueTint);
+  await expect(user).not.toHaveCSS("background-color", "rgb(255, 106, 26)");
+  const orangeTint = await user.evaluate((bubble) => getComputedStyle(bubble).backgroundColor);
+  await expect(followUp).toHaveCSS("background-color", orangeTint);
+  await expect(reply).toHaveCSS("background-color", replyColor);
+  await page.setViewportSize({ width: 1420, height: 760 });
+  await page.getByRole("button", { name: "Schedules for Transcript assistant" }).click();
+  await expect(page.getByRole("complementary", { name: "Schedules" }).getByText("No schedules")).toBeVisible();
+  await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+
+  async function checkPaletteContrast() {
+    const contrasts = await user.evaluate((bubble, colors) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const weights = [0.2126, 0.7152, 0.0722];
+      function luminance(color: string) {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const rgb = context.getImageData(0, 0, 1, 1).data.slice(0, 3);
+        return Array.from(rgb, (value) => value / 255).reduce((total, channel, index) =>
+          total + weights[index] * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4), 0);
+      }
+
+      // Exercise the rendered theme styles for each avatar color without changing the saved bot.
+      const style = (bubble as HTMLElement).style;
+      try {
+        return colors.map(({ name, value }) => {
+          style.setProperty("--chat-avatar-color", value);
+          const { backgroundColor, color } = getComputedStyle(bubble);
+          const background = luminance(backgroundColor);
+          const foreground = luminance(color);
+          const ratio = (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+          return { name, ratio };
+        });
+      } finally {
+        style.removeProperty("--chat-avatar-color");
+      }
+    }, avatarColors);
+    for (const { name, ratio } of contrasts) expect(ratio, name).toBeGreaterThanOrEqual(4.5);
+  }
+
+  await checkPaletteContrast();
+  await capture(page, "chat-bubbles.png");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+  await expect(user).not.toHaveCSS("background-color", orangeTint);
+  await checkPaletteContrast();
+  await capture(page, "chat-bubbles-light.png");
+  await page.getByRole("button", { name: "Close schedules" }).click();
+  await page.setViewportSize({ width: 360, height: 720 });
+  await checkBubbleLayout(0.85);
+});
+
+test("larger sign-in and sidebar avatars visibly follow nearby pointer movement", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/");
+  const signInAvatars = page.locator("main [data-shape]");
+  await expect(signInAvatars).toHaveCount(3);
+  await expect(signInAvatars.nth(1)).toHaveCSS("width", "128px");
+  await expect(signInAvatars.nth(1)).toHaveAttribute("data-material", "fluffy");
+  await expect(signInAvatars.first()).toHaveCSS("width", "80px");
+  await expect(signInAvatars.last()).toHaveAttribute("data-shape", "barbell");
+  await expect(signInAvatars.last()).toHaveAttribute("data-material", "glass");
+  await expect(signInAvatars.last().locator("canvas")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  async function checkMovement(avatar: Locator) {
+    await avatar.scrollIntoViewIfNeeded();
+    await expect(avatar.locator("canvas, svg").first()).toBeVisible();
+    const box = (await avatar.boundingBox())!;
+    const paint = avatar.locator(":scope > div").first();
+    const offset = () => paint.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x - box.width / 2, y);
+    await expect.poll(offset).toBeLessThan(-box.width * 0.05);
+    await page.mouse.move(x + box.width / 2, y);
+    await expect.poll(offset).toBeGreaterThan(box.width * 0.05);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.mouse.move(x - box.width / 2, y);
+    await expect.poll(offset).toBe(0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+
+  await checkMovement(signInAvatars.nth(1));
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await capture(page, "sign-in-avatars.png");
+  await signIn(page);
+  const name = "Pointer assistant";
+  await createBot(page, name);
+  const listAvatar = page.getByRole("navigation", { name: "Bots" }).getByRole("link", { name: new RegExp(name) }).locator("[data-shape]");
+  await expect(listAvatar).toHaveCSS("width", "48px");
+  await checkMovement(listAvatar);
+  const header = page.getByRole("button", { name: `Schedules for ${name}` });
+  await header.click();
+  const panelAvatar = page.getByRole("complementary", { name: "Schedules" }).locator("[data-shape]");
+  await expect(panelAvatar).toHaveCSS("width", "88px");
+  await checkMovement(panelAvatar);
+  await expect(header.locator("[data-shape] > div")).toHaveCSS("transform", "none");
+  await capture(page, "sidebar-avatar.png");
+});
+
 test("animated avatar materials, persistence, pointer gaze and run states", async ({ page }) => {
   test.setTimeout(120_000); // Software WebGL can be slower than a user’s GPU.
   await signIn(page);
@@ -199,7 +404,7 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   const working = page.locator('[data-shape="rocket"][data-state="working"][data-material="glass"]').locator("canvas, svg").first();
   await expect(working).toBeVisible();
   await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
-  await expect(page.locator('article [data-shape="rocket"][data-state="idle"]')).toBeVisible();
+  await expect(page.getByTestId("turn-activity")).toHaveCount(0);
   await send(page,"/approve Review the demo draft");
   const approval=page.getByRole("region",{name:"Approval required"});
   await expect(approval).toBeVisible();

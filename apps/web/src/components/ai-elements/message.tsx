@@ -1,4 +1,5 @@
 import type { HTMLAttributes } from "react";
+import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
@@ -18,10 +19,7 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
 
 export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
 
-/**
- * The words of one turn, as a bubble.
- * The person's bubble is black and sits on the right. The bot's is gray and sits on the left.
- */
+/** Cap each bubble's width and provide the neutral surface used for assistant replies. */
 export const MessageContent = ({
   children,
   className,
@@ -29,15 +27,23 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "is-user:dark flex w-fit min-w-0 max-w-[75%] flex-col gap-2 overflow-hidden rounded-xl px-3 py-3 text-sm",
-      "group-[.is-user]:bg-black group-[.is-user]:text-white",
-      "dark:group-[.is-user]:outline dark:group-[.is-user]:outline-1 dark:group-[.is-user]:-outline-offset-1 dark:group-[.is-user]:outline-white/25",
-      "group-[.is-assistant]:bg-[#eeeeee] group-[.is-assistant]:text-foreground",
-      "dark:group-[.is-assistant]:bg-zinc-800 dark:group-[.is-assistant]:text-zinc-100",
+      "flex w-fit min-w-0 max-w-[85%] flex-col gap-2 overflow-hidden wrap-anywhere rounded-xl bg-[#eeeeee] px-3 py-3 text-sm text-foreground md:max-w-[min(34rem,72%)] dark:bg-zinc-800 dark:text-zinc-100",
       className,
     )}
     {...props}
   >
     {children}
   </div>
+);
+
+/** Render streamed assistant text and keep browser images in the artifact viewer. */
+export const MessageResponse = ({ children, streaming }: { children: string; streaming: boolean }) => (
+  <Streamdown
+    className="min-w-0 wrap-anywhere"
+    disallowedElements={["img"]}
+    mode={streaming ? "streaming" : "static"}
+    skipHtml
+  >
+    {children}
+  </Streamdown>
 );
