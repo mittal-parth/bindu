@@ -317,6 +317,8 @@ test("larger sign-in and sidebar avatars visibly follow nearby pointer movement"
     await expect(avatar.locator("canvas, svg").first()).toBeVisible();
     const box = (await avatar.boundingBox())!;
     const paint = avatar.locator(":scope > div").first();
+    // Check the visible shift without waiting for the compositor to interpolate it.
+    await paint.evaluate((element) => { element.style.transitionProperty = "none"; });
     const paintElement = await paint.elementHandle();
     // Sample the rendered transform in the browser while software WebGL paints.
     const waitForShift = (direction: number, distance: number) => page.waitForFunction(
