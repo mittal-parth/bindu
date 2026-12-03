@@ -70,6 +70,8 @@ def main() -> None:
         if not isinstance(secret, dict):
             raise ValueError("Deployment secret must be a JSON object")
         values = {key: secret.get(key) for key in SECRET_KEYS}
+        if "TAVILY_API_KEY" in secret:
+            values["TAVILY_API_KEY"] = secret["TAVILY_API_KEY"]
         password_account = secret.get("BINDU_PASSWORD_TEST_ACCOUNT")
         if password_account is not None:
             if not isinstance(password_account, str) or not re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{64}", password_account):
