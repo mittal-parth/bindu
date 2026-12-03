@@ -292,16 +292,21 @@ function trackExpressivePointer(anchor: HTMLElement, element: HTMLElement, avata
     if (!event.relatedTarget) reset();
   }
 
+  function updateMotionPreference(event: MediaQueryListEvent) {
+    // Enabling motion can race with a new pointer event that has already queued a frame.
+    if (event.matches) reset();
+  }
+
   window.addEventListener("pointermove", move, { passive: true });
   window.addEventListener("pointerout", leave);
   window.addEventListener("blur", reset);
-  reducedMotion.addEventListener("change", reset);
+  reducedMotion.addEventListener("change", updateMotionPreference);
   return () => {
     window.cancelAnimationFrame(frame);
     element.style.transform = "";
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerout", leave);
     window.removeEventListener("blur", reset);
-    reducedMotion.removeEventListener("change", reset);
+    reducedMotion.removeEventListener("change", updateMotionPreference);
   };
 }

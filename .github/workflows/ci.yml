@@ -22,9 +22,11 @@ jobs:
       BINDU_MODEL_PROVIDER: fixture
       BINDU_BROWSER_PROVIDER: local
       BINDU_TOOL_PROVIDER: fixture
-      RIVETKIT_STORAGE_PATH: ${{ runner.temp }}/rivet
-      BINDU_PROVIDER_DATA_DIR: ${{ runner.temp }}/providers
     steps:
+      - name: Configure fixture storage paths
+        run: |
+          echo "RIVETKIT_STORAGE_PATH=$RUNNER_TEMP/rivet" >> "$GITHUB_ENV"
+          echo "BINDU_PROVIDER_DATA_DIR=$RUNNER_TEMP/providers" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
