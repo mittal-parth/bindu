@@ -19,7 +19,7 @@ Bindu is a personal AI assistant that keeps working after you close the tab.
 
 ## Data flow
 
-![Bindu’s AWS data flow showing DNS, Google sign-in through Supabase, Rivet and Pi Durable, Sarvam, AgentCore Browser, private storage, connected apps through Composio, and AWS operations.](docs/chat-data-flow.svg)
+![Bindu’s AWS data flow showing DNS, Google sign-in through Supabase, Rivet and Pi Durable, Sarvam, AgentCore Browser, private storage, connected apps through Composio, public web search through Tavily, and AWS operations.](docs/chat-data-flow.svg)
 
 [Editable Excalidraw diagram](docs/chat-data-flow.excalidraw)
 
