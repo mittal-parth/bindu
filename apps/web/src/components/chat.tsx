@@ -1,6 +1,6 @@
 "use client";
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowUp, LoaderCircle, Monitor, Plug, ShieldCheck, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib/api";
 import type { Approval, Bot, Run } from "@/lib/contracts";
@@ -71,7 +71,7 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
   <section aria-label={`Chat with ${bot.name}`} className="flex min-w-0 flex-1 flex-col">
     <Conversation className="min-h-0">
       {runs?.length === 0 && !pending ? <ConversationEmptyState icon={<BotAvatar avatar={bot.avatar ?? defaultAvatar} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
-        <ConversationContent scrollClassName="overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-3xl gap-4 px-4 py-6">
+        <ConversationContent scrollClassName="overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-3xl gap-4 px-4 py-6" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
           {runs === undefined && !error && <p className="text-center text-sm text-muted-foreground">Loading conversation…</p>}
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
@@ -167,10 +167,12 @@ function RunCard({ api, bot, run }: { api: ApiClient; bot: Bot; run: Run }) {
     const updated = await api.json<Approval>(`${runPath(bot.id, run.id)}/approvals/${encodeURIComponent(approval.id)}`, post({ approved }));
     setOverrides((current) => ({ ...(current ?? {}), [updated.id]: updated }));
   }
-  // Black text has enough contrast against every color in the avatar palette.
-  const userBubbleStyle = { backgroundColor: (bot.avatar ?? defaultAvatar).color, color: "#000" };
   return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
-    <Message from="user"><MessageContent className="whitespace-pre-wrap" style={userBubbleStyle}>{run.prompt}</MessageContent></Message>
+    <Message from="user">
+      <MessageContent className="whitespace-pre-wrap bg-[color-mix(in_srgb,var(--chat-avatar-color)_18%,#f4f4f5)] text-zinc-950 dark:bg-[color-mix(in_srgb,var(--chat-avatar-color)_36%,#27272a)] dark:text-zinc-50">
+        {run.prompt}
+      </MessageContent>
+    </Message>
     {text && <Message from="assistant">
       <span className="sr-only">{bot.name} <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></span>
       <MessageContent data-testid="assistant-reply">

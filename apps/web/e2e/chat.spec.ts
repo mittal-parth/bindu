@@ -1,5 +1,6 @@
 /** Ported product assertions from Companion's chat tests to the durable Bindu API. */
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { avatarColors } from "@bindu/contracts/avatar";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -194,7 +195,9 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   await expect(reply).toBeVisible();
   await expect(transcript.getByTestId("turn-activity")).toHaveCount(0);
   await expect(transcript.locator("article [data-shape]")).toHaveCount(0);
-  await expect(user).toHaveCSS("background-color", "rgb(31, 124, 242)");
+  await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await expect(user).toHaveCSS("--chat-avatar-color", "#1f7cf2");
+  const blueTint = await user.evaluate((bubble) => getComputedStyle(bubble).backgroundColor);
   const replyColor = await reply.evaluate((bubble) => getComputedStyle(bubble).backgroundColor);
 
   const scroller = transcript.locator(":scope > div").first();
@@ -239,14 +242,57 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   const settings = page.getByRole("dialog");
   await settings.getByRole("radio", { name: "Orange", exact: true }).click();
   await settings.getByRole("button", { name: "Save settings" }).click();
-  await expect(user).toHaveCSS("background-color", "rgb(255, 106, 26)");
-  await expect(followUp).toHaveCSS("background-color", "rgb(255, 106, 26)");
+  await expect(user).toHaveCSS("--chat-avatar-color", "#ff6a1a");
+  await expect(user).not.toHaveCSS("background-color", blueTint);
+  await expect(user).not.toHaveCSS("background-color", "rgb(255, 106, 26)");
+  const orangeTint = await user.evaluate((bubble) => getComputedStyle(bubble).backgroundColor);
+  await expect(followUp).toHaveCSS("background-color", orangeTint);
   await expect(reply).toHaveCSS("background-color", replyColor);
   await page.setViewportSize({ width: 1420, height: 760 });
   await page.getByRole("button", { name: "Schedules for Transcript assistant" }).click();
   await expect(page.getByRole("complementary", { name: "Schedules" }).getByText("No schedules")).toBeVisible();
   await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+
+  async function checkPaletteContrast() {
+    const contrasts = await user.evaluate((bubble, colors) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const weights = [0.2126, 0.7152, 0.0722];
+      function luminance(color: string) {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const rgb = context.getImageData(0, 0, 1, 1).data.slice(0, 3);
+        return Array.from(rgb, (value) => value / 255).reduce((total, channel, index) =>
+          total + weights[index] * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4), 0);
+      }
+
+      // Exercise the rendered theme styles for each avatar color without changing the saved bot.
+      const style = (bubble as HTMLElement).style;
+      try {
+        return colors.map(({ name, value }) => {
+          style.setProperty("--chat-avatar-color", value);
+          const { backgroundColor, color } = getComputedStyle(bubble);
+          const background = luminance(backgroundColor);
+          const foreground = luminance(color);
+          const ratio = (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05);
+          return { name, ratio };
+        });
+      } finally {
+        style.removeProperty("--chat-avatar-color");
+      }
+    }, avatarColors);
+    for (const { name, ratio } of contrasts) expect(ratio, name).toBeGreaterThanOrEqual(4.5);
+  }
+
+  await checkPaletteContrast();
   await capture(page, "chat-bubbles.png");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
+  await expect(user).not.toHaveCSS("background-color", orangeTint);
+  await checkPaletteContrast();
+  await capture(page, "chat-bubbles-light.png");
   await page.getByRole("button", { name: "Close schedules" }).click();
   await page.setViewportSize({ width: 360, height: 720 });
   await checkBubbleLayout(0.85);
