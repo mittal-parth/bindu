@@ -317,17 +317,23 @@ test("larger sign-in and sidebar avatars visibly follow nearby pointer movement"
     await expect(avatar.locator("canvas, svg").first()).toBeVisible();
     const box = (await avatar.boundingBox())!;
     const paint = avatar.locator(":scope > div").first();
-    const offset = () => paint.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
+    const paintElement = await paint.elementHandle();
+    // Sample the rendered transform in the browser while software WebGL paints.
+    const waitForShift = (direction: number, distance: number) => page.waitForFunction(
+      ({ element, direction, distance }) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41 * direction > distance,
+      { element: paintElement, direction, distance },
+      { timeout: 25_000 },
+    );
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.mouse.move(x - box.width / 2, y);
-    await expect.poll(offset).toBeLessThan(-box.width * 0.05);
+    await waitForShift(-1, box.width * 0.05);
     await page.mouse.move(x + box.width / 2, y);
-    await expect.poll(offset).toBeGreaterThan(box.width * 0.05);
+    await waitForShift(1, box.width * 0.05);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.mouse.move(x - box.width / 2, y);
-    await expect.poll(offset).toBe(0);
+    await expect(paint).toHaveCSS("transform", "none");
   }
 
   await checkMovement(signInAvatars.nth(1));
