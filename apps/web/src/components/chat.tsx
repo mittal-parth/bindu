@@ -167,8 +167,10 @@ function RunCard({ api, bot, run }: { api: ApiClient; bot: Bot; run: Run }) {
     const updated = await api.json<Approval>(`${runPath(bot.id, run.id)}/approvals/${encodeURIComponent(approval.id)}`, post({ approved }));
     setOverrides((current) => ({ ...(current ?? {}), [updated.id]: updated }));
   }
+  // Black text has enough contrast against every color in the avatar palette.
+  const userBubbleStyle = { backgroundColor: (bot.avatar ?? defaultAvatar).color, color: "#000" };
   return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
-    <Message from="user"><MessageContent className="whitespace-pre-wrap">{run.prompt}</MessageContent></Message>
+    <Message from="user"><MessageContent className="whitespace-pre-wrap" style={userBubbleStyle}>{run.prompt}</MessageContent></Message>
     {text && <Message from="assistant">
       <span className="sr-only">{bot.name} <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></span>
       <MessageContent data-testid="assistant-reply">
