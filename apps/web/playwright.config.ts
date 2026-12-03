@@ -19,6 +19,8 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:3010",
     browserName: "chromium",
+    // Keep software rendering out of unrelated checks. Motion tests opt in where needed.
+    reducedMotion: "reduce",
     launchOptions: { executablePath: chromium },
     trace: "retain-on-failure",
   },

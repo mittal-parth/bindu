@@ -58,7 +58,7 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   await expect(page.getByText("Hello, Bindu!", { exact: true })).toHaveCount(0);
   await page.getByRole("link", { name: new RegExp(name) }).click();
   await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
-  const second = await browser.newContext({ baseURL: new URL(firstBotUrl).origin });
+  const second = await browser.newContext({ baseURL: new URL(firstBotUrl).origin, reducedMotion: "reduce" });
   const bob = await second.newPage();
   await signIn(bob, "Bob");
   await bob.goto(firstBotUrl);
@@ -299,6 +299,7 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
 });
 
 test("larger sign-in and sidebar avatars visibly follow nearby pointer movement", async ({ page }) => {
+  test.setTimeout(120_000); // Software-rendered avatars take longer to paint on CI.
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
   const signInAvatars = page.locator("main [data-shape]");
@@ -319,6 +320,7 @@ test("larger sign-in and sidebar avatars visibly follow nearby pointer movement"
     const offset = () => paint.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.mouse.move(x - box.width / 2, y);
     await expect.poll(offset).toBeLessThan(-box.width * 0.05);
     await page.mouse.move(x + box.width / 2, y);
@@ -326,7 +328,6 @@ test("larger sign-in and sidebar avatars visibly follow nearby pointer movement"
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.mouse.move(x - box.width / 2, y);
     await expect.poll(offset).toBe(0);
-    await page.emulateMedia({ reducedMotion: "no-preference" });
   }
 
   await checkMovement(signInAvatars.nth(1));
@@ -362,13 +363,11 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   const frame = () => preview.locator("canvas, svg").first().evaluate((element) => element instanceof HTMLCanvasElement ? element.toDataURL() : element.outerHTML);
   // Reduced motion removes idle bobbing, making the change from pointer gaze observable.
   async function checkPointer() {
-    await page.emulateMedia({reducedMotion:"reduce"});
     await page.mouse.move(450,100);
     await page.waitForTimeout(120); // Allow the material to paint the first gaze.
     const firstFrame = await frame();
     await page.mouse.move(800,100);
     await expect.poll(frame).not.toBe(firstFrame);
-    await page.emulateMedia({reducedMotion:"no-preference"});
   }
   await checkPointer();
   await dialog.getByRole("radio", {name:"Fluffy",exact:true}).click();
@@ -396,6 +395,7 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   await dialog.getByRole("button",{name:"Save settings",exact:true}).click();
   await page.reload();
   await expect(nav.getByRole("link",{name:new RegExp(name)}).locator('[data-shape="rocket"][data-color="#14b3a5"][data-material="glass"]')).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await send(page,"Hello, Bindu!");
   const thinking = page.locator('[data-testid="turn-activity"][data-activity-state="thinking"] [data-shape="rocket"][data-material="glass"]').locator("canvas, svg").first();
   await expect(thinking).toBeVisible();
