@@ -177,6 +177,83 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
 });
 
+test("chat bubbles share a surface and the hidden transcript scrollbar still scrolls", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 650 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await signIn(page);
+  await createBot(page, "Transcript assistant");
+  const prompt = Array.from({ length: 18 }, (_, index) => `Message line ${index + 1}`).join("\n");
+  await send(page, prompt);
+
+  const transcript = page.getByRole("log");
+  const reply = transcript.getByTestId("assistant-reply");
+  const user = transcript.locator(".is-user > div");
+  await expect(reply).toBeVisible();
+  await expect(transcript.getByTestId("turn-activity")).toHaveCount(0);
+  await expect(transcript.locator("article [data-shape]")).toHaveCount(0);
+  await expect(user).toHaveCSS("background-color", await reply.evaluate((bubble) => getComputedStyle(bubble).backgroundColor));
+  expect((await user.boundingBox())!.x).toBeGreaterThan((await reply.boundingBox())!.x);
+
+  const scroller = transcript.locator(":scope > div").first();
+  await expect(scroller).toHaveCSS("scrollbar-width", "none");
+  const distanceFromBottom = () => scroller.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
+  await expect.poll(distanceFromBottom).toBeLessThan(2);
+  await transcript.hover();
+  await page.mouse.wheel(0, -400);
+  const latest = page.getByRole("button", { name: "Scroll to latest message" });
+  await expect(latest).toBeVisible();
+  await expect.poll(distanceFromBottom).toBeGreaterThan(50);
+  await latest.click();
+  await expect.poll(distanceFromBottom).toBeLessThan(2);
+  await expect(latest).toHaveCount(0);
+  await capture(page, "chat-bubbles.png");
+});
+
+test("larger sign-in and sidebar avatars visibly follow nearby pointer movement", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/");
+  const signInAvatars = page.locator("main [data-shape]");
+  await expect(signInAvatars).toHaveCount(3);
+  await expect(signInAvatars.nth(1)).toHaveCSS("width", "128px");
+  await expect(signInAvatars.first()).toHaveCSS("width", "80px");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  async function checkMovement(avatar: Locator) {
+    await avatar.scrollIntoViewIfNeeded();
+    await expect(avatar.locator("canvas, svg").first()).toBeVisible();
+    const box = (await avatar.boundingBox())!;
+    const paint = avatar.locator(":scope > div").first();
+    const offset = () => paint.evaluate((element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x - box.width / 2, y);
+    await expect.poll(offset).toBeLessThan(-box.width * 0.05);
+    await page.mouse.move(x + box.width / 2, y);
+    await expect.poll(offset).toBeGreaterThan(box.width * 0.05);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.mouse.move(x - box.width / 2, y);
+    await expect.poll(offset).toBe(0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+
+  await checkMovement(signInAvatars.nth(1));
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await capture(page, "sign-in-avatars.png");
+  await signIn(page);
+  const name = "Pointer assistant";
+  await createBot(page, name);
+  const listAvatar = page.getByRole("navigation", { name: "Bots" }).getByRole("link", { name: new RegExp(name) }).locator("[data-shape]");
+  await expect(listAvatar).toHaveCSS("width", "48px");
+  await checkMovement(listAvatar);
+  const header = page.getByRole("button", { name: `Schedules for ${name}` });
+  await header.click();
+  const panelAvatar = page.getByRole("complementary", { name: "Schedules" }).locator("[data-shape]");
+  await expect(panelAvatar).toHaveCSS("width", "88px");
+  await checkMovement(panelAvatar);
+  await expect(header.locator("[data-shape] > div")).toHaveCSS("transform", "none");
+  await capture(page, "sidebar-avatar.png");
+});
+
 test("animated avatar materials, persistence, pointer gaze and run states", async ({ page }) => {
   test.setTimeout(120_000); // Software WebGL can be slower than a user’s GPU.
   await signIn(page);
@@ -234,7 +311,7 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   const working = page.locator('[data-shape="rocket"][data-state="working"][data-material="glass"]').locator("canvas, svg").first();
   await expect(working).toBeVisible();
   await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
-  await expect(page.locator('article [data-shape="rocket"][data-state="idle"]')).toBeVisible();
+  await expect(page.getByTestId("turn-activity")).toHaveCount(0);
   await send(page,"/approve Review the demo draft");
   const approval=page.getByRole("region",{name:"Approval required"});
   await expect(approval).toBeVisible();

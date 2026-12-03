@@ -19,10 +19,7 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
 
 export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
 
-/**
- * The words of one turn, as a bubble.
- * The person's bubble is black and sits on the right. The bot's is gray and sits on the left.
- */
+/** Give both speakers the same bubble surface. Message controls the alignment. */
 export const MessageContent = ({
   children,
   className,
@@ -30,11 +27,7 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "is-user:dark flex w-fit min-w-0 max-w-[75%] flex-col gap-2 overflow-hidden rounded-xl px-3 py-3 text-sm",
-      "group-[.is-user]:bg-black group-[.is-user]:text-white",
-      "dark:group-[.is-user]:outline dark:group-[.is-user]:outline-1 dark:group-[.is-user]:-outline-offset-1 dark:group-[.is-user]:outline-white/25",
-      "group-[.is-assistant]:bg-[#eeeeee] group-[.is-assistant]:text-foreground",
-      "dark:group-[.is-assistant]:bg-zinc-800 dark:group-[.is-assistant]:text-zinc-100",
+      "flex w-fit min-w-0 max-w-[75%] flex-col gap-2 overflow-hidden rounded-xl bg-[#eeeeee] px-3 py-3 text-sm text-foreground dark:bg-zinc-800 dark:text-zinc-100",
       className,
     )}
     {...props}
