@@ -215,7 +215,11 @@ test("larger sign-in and sidebar avatars visibly follow nearby pointer movement"
   const signInAvatars = page.locator("main [data-shape]");
   await expect(signInAvatars).toHaveCount(3);
   await expect(signInAvatars.nth(1)).toHaveCSS("width", "128px");
+  await expect(signInAvatars.nth(1)).toHaveAttribute("data-material", "fluffy");
   await expect(signInAvatars.first()).toHaveCSS("width", "80px");
+  await expect(signInAvatars.last()).toHaveAttribute("data-shape", "barbell");
+  await expect(signInAvatars.last()).toHaveAttribute("data-material", "glass");
+  await expect(signInAvatars.last().locator("canvas")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
   async function checkMovement(avatar: Locator) {
