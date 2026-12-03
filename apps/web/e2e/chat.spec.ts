@@ -177,22 +177,23 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
 });
 
-test("chat bubbles share a surface and the hidden transcript scrollbar still scrolls", async ({ page }) => {
+test("long chat bubbles stay separated and the hidden transcript scrollbar still scrolls", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 650 });
   await page.emulateMedia({ colorScheme: "dark" });
   await signIn(page);
   await createBot(page, "Transcript assistant");
-  const prompt = Array.from({ length: 18 }, (_, index) => `Message line ${index + 1}`).join("\n");
+  const lines = Array.from({ length: 18 }, (_, index) => `Message line ${index + 1}`);
+  const prompt = [...lines, "LongUnbrokenText".repeat(15)].join("\n");
   await send(page, prompt);
 
   const transcript = page.getByRole("log");
-  const reply = transcript.getByTestId("assistant-reply");
-  const user = transcript.locator(".is-user > div");
+  const firstRun = transcript.locator("article").first();
+  const reply = firstRun.getByTestId("assistant-reply");
+  const user = firstRun.locator(".is-user > div");
   await expect(reply).toBeVisible();
   await expect(transcript.getByTestId("turn-activity")).toHaveCount(0);
   await expect(transcript.locator("article [data-shape]")).toHaveCount(0);
-  await expect(user).toHaveCSS("background-color", await reply.evaluate((bubble) => getComputedStyle(bubble).backgroundColor));
-  expect((await user.boundingBox())!.x).toBeGreaterThan((await reply.boundingBox())!.x);
+  await expect(user).not.toHaveCSS("background-color", await reply.evaluate((bubble) => getComputedStyle(bubble).backgroundColor));
 
   const scroller = transcript.locator(":scope > div").first();
   await expect(scroller).toHaveCSS("scrollbar-width", "none");
@@ -206,7 +207,31 @@ test("chat bubbles share a surface and the hidden transcript scrollbar still scr
   await latest.click();
   await expect.poll(distanceFromBottom).toBeLessThan(2);
   await expect(latest).toHaveCount(0);
+
+  await send(page, "Could you summarize that in a sentence?");
+  const followUp = transcript.locator(".is-user > div").last();
+  await expect(transcript.getByTestId("assistant-reply")).toHaveCount(2);
+  await expect(transcript.getByTestId("turn-activity")).toHaveCount(0);
+
+  async function checkBubbleLayout(widthLimit: number) {
+    const row = (await firstRun.boundingBox())!;
+    const right = (await user.boundingBox())!;
+    const left = (await reply.boundingBox())!;
+    const next = (await followUp.boundingBox())!;
+    expect(right.width).toBeLessThanOrEqual(widthLimit + 1);
+    expect(left.width).toBeLessThanOrEqual(widthLimit + 1);
+    expect(right.x).toBeGreaterThan(left.x + 20);
+    expect(left.x).toBeCloseTo(row.x, 0);
+    expect(right.x + right.width).toBeCloseTo(row.x + row.width, 0);
+    expect(left.y - (right.y + right.height)).toBeGreaterThanOrEqual(16);
+    expect(next.y - (left.y + left.height)).toBeGreaterThanOrEqual(16);
+    expect(await scroller.evaluate((element) => element.scrollWidth)).toBe(await scroller.evaluate((element) => element.clientWidth));
+  }
+
+  await checkBubbleLayout(Math.min(544, (await firstRun.boundingBox())!.width * 0.72));
   await capture(page, "chat-bubbles.png");
+  await page.setViewportSize({ width: 360, height: 720 });
+  await checkBubbleLayout((await firstRun.boundingBox())!.width * 0.85);
 });
 
 test("larger sign-in and sidebar avatars visibly follow nearby pointer movement", async ({ page }) => {

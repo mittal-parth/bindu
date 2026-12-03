@@ -71,7 +71,7 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
   <section aria-label={`Chat with ${bot.name}`} className="flex min-w-0 flex-1 flex-col">
     <Conversation className="min-h-0">
       {runs?.length === 0 && !pending ? <ConversationEmptyState icon={<BotAvatar avatar={bot.avatar ?? defaultAvatar} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
-        <ConversationContent scrollClassName="overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-3xl gap-8 px-4 py-6">
+        <ConversationContent scrollClassName="overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-3xl gap-4 px-4 py-6">
           {runs === undefined && !error && <p className="text-center text-sm text-muted-foreground">Loading conversation…</p>}
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
@@ -167,11 +167,11 @@ function RunCard({ api, bot, run }: { api: ApiClient; bot: Bot; run: Run }) {
     const updated = await api.json<Approval>(`${runPath(bot.id, run.id)}/approvals/${encodeURIComponent(approval.id)}`, post({ approved }));
     setOverrides((current) => ({ ...(current ?? {}), [updated.id]: updated }));
   }
-  return <article id={`run-${run.id}`} className="scroll-mt-4 space-y-4">
-    <Message from="user"><MessageContent className="whitespace-pre-wrap break-words">{run.prompt}</MessageContent></Message>
+  return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
+    <Message from="user"><MessageContent className="whitespace-pre-wrap">{run.prompt}</MessageContent></Message>
     {text && <Message from="assistant">
       <span className="sr-only">{bot.name} <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></span>
-      <MessageContent className="max-w-full" data-testid="assistant-reply">
+      <MessageContent data-testid="assistant-reply">
         <MessageResponse streaming={!terminal}>{text}</MessageResponse>
       </MessageContent>
     </Message>}

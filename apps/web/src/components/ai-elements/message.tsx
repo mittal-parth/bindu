@@ -19,7 +19,7 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
 
 export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
 
-/** Give both speakers the same bubble surface. Message controls the alignment. */
+/** Cap each bubble's width and give the two speakers distinct neutral surfaces. */
 export const MessageContent = ({
   children,
   className,
@@ -27,7 +27,8 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "flex w-fit min-w-0 max-w-[75%] flex-col gap-2 overflow-hidden rounded-xl bg-[#eeeeee] px-3 py-3 text-sm text-foreground dark:bg-zinc-800 dark:text-zinc-100",
+      "flex w-fit min-w-0 max-w-[85%] flex-col gap-2 overflow-hidden wrap-anywhere rounded-xl bg-[#eeeeee] px-3 py-3 text-sm text-foreground md:max-w-[min(34rem,72%)] dark:bg-zinc-800 dark:text-zinc-100",
+      "group-[.is-user]:bg-zinc-200 dark:group-[.is-user]:bg-zinc-700",
       className,
     )}
     {...props}
