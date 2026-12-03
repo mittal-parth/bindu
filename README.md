@@ -18,7 +18,7 @@ Bindu is a personal AI assistant that keeps working after you close the tab.
 
 ## Data flow
 
-![Hand-drawn chat data flow. Web chat sends a message through the Bindu API to the agent. The agent calls the AI model and saves updates for the API to stream back. Schedules can also start runs.](docs/chat-data-flow.svg)
+![Bindu’s AWS pilot data flow showing DNS, Google sign-in through Supabase, Rivet and Pi Durable, Sarvam, AgentCore Browser, private storage, Gmail through Composio, and AWS operations.](docs/chat-data-flow.svg)
 
 [Editable Excalidraw diagram](docs/chat-data-flow.excalidraw)
 
@@ -45,7 +45,7 @@ pnpm dev:fixture
 
 ## What’s upcoming
 
-- Dedicated web search. Chat has browser controls today.
+- [Dedicated web search](docs/web-search-options.md).
 - Deployed checks for OAuth, browser recordings, and recovery after a host restart.
 - Slack and Discord channels.
 
