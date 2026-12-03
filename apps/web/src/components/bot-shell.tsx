@@ -63,7 +63,6 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
           <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={48} followPointer="expressive" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{bot.name}</span><span className="block truncate text-xs text-muted-foreground">{previews[bot.id] || "Your assistant"}</span></span>
         </Link>)}
         {bots?.length === 0 && <p className="p-3 text-sm text-muted-foreground">No chats yet</p>}
-        <Button className="justify-start" variant="ghost" onClick={() => setModal("new")}><Plus /> Create a bot</Button>
       </div>
       <div className="flex items-center gap-2 border-t p-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold">{account.label[0]?.toUpperCase()}</span>
@@ -87,10 +86,9 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
         {active ? <Chat key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"} showDetails={schedules} onCloseDetails={() => setSchedules(false)} onPreview={(preview) => setPreviews((previous) => ({ ...previous, [active.id]: preview }))} /> :
           <main className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center">
             <BotAvatar avatar={defaultAvatar} size={100} />
-            {bots === undefined ? <p className="text-sm text-muted-foreground">{error ? "Could not open Bindu." : "Loading your bots…"}</p> : initialBotId ? <><h2 className="font-semibold">Bot not found</h2><Link href="/" className="text-sm underline">Return to your bots</Link></> : <>
+            {bots === undefined ? <p className="text-sm text-muted-foreground">{error ? "Could not open Bindu." : "Loading your bots…"}</p> : initialBotId ? <><h2 className="font-semibold">Bot not found</h2><Link href="/" className="text-sm underline">Return to your bots</Link></> :
               <div><h2 className="text-xl font-semibold">Create your first bot</h2><p className="mt-2 max-w-sm text-sm text-muted-foreground">Start a conversation, set a recurring task, or ask for help. Your bot keeps working when you leave.</p></div>
-              <Button onClick={() => setModal("new")}><Plus /> New bot</Button>
-            </>}
+            }
           </main>}
       </div>
     </section>

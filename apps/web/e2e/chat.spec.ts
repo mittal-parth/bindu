@@ -16,6 +16,7 @@ async function signIn(page: Page, user = "Alice") {
   await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
 }
 async function createBot(page: Page, name: string) {
+  await expect(page.getByRole("button", { name: /^(New bot|Create a bot)$/i })).toHaveCount(1);
   await page.getByRole("navigation", { name: "Bots" }).getByRole("button", { name: "New bot", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByRole("button", { name: "Create bot", exact: true }).click();
