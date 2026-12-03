@@ -36,7 +36,7 @@ export function SchedulesPanel({ api, bot, onClose, children }: { api: ApiClient
     finally { setPending(undefined); }
   }
   return <aside aria-label="Schedules" className="absolute inset-y-0 right-0 z-10 flex w-full max-w-80 shrink-0 flex-col border-l bg-background shadow-xl md:static md:shadow-none">
-    <div className="flex items-center gap-3 p-4"><BotAvatar avatar={bot.avatar ?? defaultAvatar} size={48} /><p className="min-w-0 flex-1 truncate font-medium">{bot.name}</p><Button aria-label="Close schedules" size="icon-sm" variant="ghost" onClick={onClose}><XIcon /></Button></div>
+    <div className="flex items-center gap-3 p-4"><BotAvatar avatar={bot.avatar ?? defaultAvatar} size={88} followPointer="expressive" /><p className="min-w-0 flex-1 truncate font-medium">{bot.name}</p><Button aria-label="Close schedules" size="icon-sm" variant="ghost" onClick={onClose}><XIcon /></Button></div>
     <h2 className="px-4 py-2 text-sm font-semibold">Schedules</h2>
     <p className="px-4 pb-3 text-xs text-muted-foreground">Ask your bot in chat to create or edit schedules.</p>
     {error && <p role="alert" className="px-4 text-sm text-destructive">{error}</p>}

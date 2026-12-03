@@ -1,6 +1,6 @@
 "use client";
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowUp, LoaderCircle, Monitor, Plug, ShieldCheck, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib/api";
 import type { Approval, Bot, Run } from "@/lib/contracts";
@@ -71,7 +71,7 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
   <section aria-label={`Chat with ${bot.name}`} className="flex min-w-0 flex-1 flex-col">
     <Conversation className="min-h-0">
       {runs?.length === 0 && !pending ? <ConversationEmptyState icon={<BotAvatar avatar={bot.avatar ?? defaultAvatar} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
-        <ConversationContent className="mx-auto w-full max-w-3xl gap-8 px-4 py-6">
+        <ConversationContent scrollClassName="overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-3xl gap-4 px-4 py-6" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
           {runs === undefined && !error && <p className="text-center text-sm text-muted-foreground">Loading conversation…</p>}
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
@@ -167,26 +167,23 @@ function RunCard({ api, bot, run }: { api: ApiClient; bot: Bot; run: Run }) {
     const updated = await api.json<Approval>(`${runPath(bot.id, run.id)}/approvals/${encodeURIComponent(approval.id)}`, post({ approved }));
     setOverrides((current) => ({ ...(current ?? {}), [updated.id]: updated }));
   }
-  return <article id={`run-${run.id}`} className="scroll-mt-4 space-y-4">
-    <Message from="user"><MessageContent className="whitespace-pre-wrap break-words">{run.prompt}</MessageContent></Message>
-    {(text || approvals.size > 0 || terminal) && <div className="flex items-start gap-2.5">
-      <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={30} />
-      <div className="min-w-0 flex-1 space-y-3">
-        <div className="flex items-baseline gap-2"><span className="text-sm font-semibold">{bot.name}</span><time dateTime={run.createdAt} className="text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>
-        {text && <Message from="assistant">
-          <MessageContent className="max-w-full" data-testid="assistant-reply">
-            <MessageResponse streaming={!terminal}>{text}</MessageResponse>
-          </MessageContent>
-        </Message>}
-        {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          {terminal && currentStatus !== "completed" && <span className="capitalize">{currentStatus}</span>}
-          {connection === "reconnecting" && <span>Reconnecting…</span>}
-          {connection === "connecting" && terminal && !text && <span>Loading reply…</span>}
-        </div>
-        {(errors.length > 0 || failure || actionError) && <div role="alert" className="text-sm text-destructive">{[...errors, failure, actionError].filter(Boolean).join(" ")}</div>}
-      </div>
-    </div>}
+  return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
+    <Message from="user">
+      <MessageContent className="whitespace-pre-wrap bg-[color-mix(in_srgb,var(--chat-avatar-color)_18%,#f4f4f5)] text-zinc-950 dark:bg-[color-mix(in_srgb,var(--chat-avatar-color)_36%,#27272a)] dark:text-zinc-50">
+        {run.prompt}
+      </MessageContent>
+    </Message>
+    {text && <Message from="assistant">
+      <span className="sr-only">{bot.name} <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></span>
+      <MessageContent data-testid="assistant-reply">
+        <MessageResponse streaming={!terminal}>{text}</MessageResponse>
+      </MessageContent>
+    </Message>}
+    {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}
+    {terminal && currentStatus !== "completed" && <p className="text-xs capitalize text-muted-foreground">{currentStatus}</p>}
+    {connection === "reconnecting" && <p className="text-xs text-muted-foreground">Reconnecting…</p>}
+    {connection === "connecting" && terminal && !text && <p className="text-xs text-muted-foreground">Loading reply…</p>}
+    {(errors.length > 0 || failure || actionError) && <div role="alert" className="text-sm text-destructive">{[...errors, failure, actionError].filter(Boolean).join(" ")}</div>}
     {!terminal && <ThinkingIndicator bot={bot}
       state={currentStatus === "waiting" ? "waiting" : text ? "working" : "thinking"}
       label={currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Getting ready…" : text ? "Working…" : "Thinking…"}>
