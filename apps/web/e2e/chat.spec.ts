@@ -1,13 +1,13 @@
 /** Ported product assertions from Companion's chat tests to the durable Bindu API. */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-async function capture(page: Page, name: string) {
+async function capture(target: Page | Locator, name: string) {
   const directory = process.env.BINDU_SCREENSHOT_DIR;
   if (!directory) return;
   await mkdir(directory, { recursive: true });
-  await page.screenshot({ path: join(directory, name), animations: "disabled" });
+  await target.screenshot({ path: join(directory, name), animations: "disabled" });
 }
 
 async function signIn(page: Page, user = "Alice") {
@@ -64,6 +64,41 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   const unauthenticated = await request.get(`http://127.0.0.1:3001/api/bindu/bots`);
   expect(unauthenticated.status()).toBe(401);
   await second.close();
+});
+
+test("renders Markdown in assistant replies after streaming and reload", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, "Markdown assistant");
+  await send(page, [
+    "Markdown sample",
+    "",
+    "## Checklist",
+    "",
+    "- **Read** the [guide](https://example.com/guide)",
+    "",
+    "| Item | Status |",
+    "| --- | --- |",
+    "| Draft | Ready |",
+    "",
+    "```js",
+    "const ready = true;",
+    "```",
+    "",
+    "![Remote image](https://example.com/image.png)",
+  ].join("\n"));
+
+  const reply = page.getByTestId("assistant-reply");
+  await expect(reply.getByRole("heading", { name: "Checklist" })).toBeVisible();
+  await expect(reply.getByRole("listitem").locator('[data-streamdown="strong"]')).toHaveText("Read");
+  await expect(reply.getByRole("button", { name: "guide", exact: true })).toBeVisible();
+  await expect(reply.getByRole("cell", { name: "Ready" })).toBeVisible();
+  await expect(reply.locator("pre")).toContainText("const ready = true;");
+  await expect(page.getByTestId("turn-activity")).toHaveCount(0);
+  await expect(reply.locator("img")).toHaveCount(0);
+  await page.reload();
+  await expect(reply.getByRole("heading", { name: "Checklist" })).toBeVisible();
+  await expect(reply.getByRole("cell", { name: "Ready" })).toBeVisible();
+  await capture(reply, "markdown-chat.png");
 });
 
 test("schedule panel, approvals and browser artifacts", async ({ page, request }) => {

@@ -14,7 +14,7 @@ import { ConnectionPanel } from "./connection-panel";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "./ai-elements/conversation";
-import { Message, MessageContent } from "./ai-elements/message";
+import { Message, MessageContent, MessageResponse } from "./ai-elements/message";
 
 export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview }: { api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void; onPreview: (preview: string) => void }) {
   const [runs, setRuns] = useState<Run[]>();
@@ -173,7 +173,11 @@ function RunCard({ api, bot, run }: { api: ApiClient; bot: Bot; run: Run }) {
       <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={30} />
       <div className="min-w-0 flex-1 space-y-3">
         <div className="flex items-baseline gap-2"><span className="text-sm font-semibold">{bot.name}</span><time dateTime={run.createdAt} className="text-xs text-muted-foreground">{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></div>
-        {text && <Message from="assistant"><MessageContent className="max-w-full whitespace-pre-wrap break-words" data-testid="assistant-reply">{text}</MessageContent></Message>}
+        {text && <Message from="assistant">
+          <MessageContent className="max-w-full" data-testid="assistant-reply">
+            <MessageResponse streaming={!terminal}>{text}</MessageResponse>
+          </MessageContent>
+        </Message>}
         {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {terminal && currentStatus !== "completed" && <span className="capitalize">{currentStatus}</span>}

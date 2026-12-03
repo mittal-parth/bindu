@@ -1,4 +1,5 @@
 import type { HTMLAttributes } from "react";
+import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
@@ -40,4 +41,16 @@ export const MessageContent = ({
   >
     {children}
   </div>
+);
+
+/** Render streamed assistant text and keep browser images in the artifact viewer. */
+export const MessageResponse = ({ children, streaming }: { children: string; streaming: boolean }) => (
+  <Streamdown
+    className="min-w-0 wrap-anywhere"
+    disallowedElements={["img"]}
+    mode={streaming ? "streaming" : "static"}
+    skipHtml
+  >
+    {children}
+  </Streamdown>
 );
