@@ -1,11 +1,6 @@
 # Bindu
 
-Bindu is a personal AI assistant that keeps working after you close the tab.
-
-## Why build it?
-
-- Give an assistant recurring work, like a morning brief, without asking every day.
-- Pick up where you left off and step in when a task needs your help.
+Bindu is an open source Grok Bot / Muse alternative built on [Rivet](https://rivet.dev/) Actors.
 
 ## Features
 
