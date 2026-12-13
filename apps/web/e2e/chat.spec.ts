@@ -703,3 +703,62 @@ test("multiple choices and typed answers work on a narrow screen", async ({ page
   await card.getByLabel("Custom answer").press("Enter");
   await expect(page.getByTestId("assistant-reply").last()).toHaveText("You chose Ask in 2 days");
 });
+
+test("dictation inserts after stop, cancels locally and never sends", async ({page}) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const source = context.createOscillator();
+      const output = context.createMediaStreamDestination();
+      const gain = context.createGain();
+      gain.gain.value = 0.12;
+      source.connect(gain).connect(output);
+      source.start();
+      return output.stream;
+    };
+  });
+  await signIn(page);
+  await createBot(page, "Dictation");
+  const input = page.getByRole("textbox", {name:"Message"});
+  const start = page.getByRole("button", {name:"Start dictation"});
+  const stop = page.getByRole("button", {name:"Stop dictation"});
+  let uploads = 0;
+  page.on("request", req => { if (req.url().endsWith("/dictate")) uploads++; });
+  await input.fill("Tomorrow");
+  await capture(page.locator("form").filter({has:input}), "mic.png");
+  await start.click();
+  await expect(stop).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(start).toBeVisible();
+  await expect(input).toHaveValue("Tomorrow");
+  await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(0, 0));
+  await start.click();
+  await expect(stop).toBeVisible();
+  await expect(page.getByRole("button", {name:"Send message"})).toBeDisabled();
+  await expect(input).toHaveValue("Tomorrow");
+  await page.waitForTimeout(850); // Capture several frames with the real MediaRecorder.
+  await capture(page.locator("form").filter({has:stop}), "recording.png");
+  expect(uploads).toBe(0);
+  await stop.click();
+  await expect(input).toHaveValue("Check my calendar Tomorrow");
+  expect(uploads).toBe(1);
+  await expect(input).toBeEditable();
+  await expect(page.locator("article")).toHaveCount(0);
+  await page.setViewportSize({width:360, height:780});
+  await input.fill("");
+  await start.click();
+  await expect(stop).toBeInViewport();
+  const cancel = page.getByRole("button", {name:"Cancel dictation"});
+  await expect(cancel).toBeInViewport();
+  expect(await stop.evaluate(button => button.closest("form")!.scrollWidth <= button.closest("form")!.clientWidth)).toBe(true);
+  await cancel.click();
+  await expect(input).toHaveValue("");
+  expect(uploads).toBe(1);
+  await input.fill("Keep my draft");
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("", "NotAllowedError"); };
+  });
+  await start.click();
+  await expect(page.getByText("Allow microphone access to dictate.")).toBeVisible();
+  await expect(input).toHaveValue("Keep my draft");
+});

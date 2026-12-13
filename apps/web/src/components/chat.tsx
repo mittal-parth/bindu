@@ -1,7 +1,8 @@
 "use client";
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { ArrowUp, Check, Paperclip, X, LoaderCircle, Monitor, ShieldCheck, Square } from "lucide-react";
+import { Dictation } from "./dictation";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { ArrowUp, Mic, Check, Paperclip, X, LoaderCircle, Monitor, ShieldCheck, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib/api";
 import type { Approval, Bot, BotScreen, Run, UserQuestion, QuestionAnswer } from "@/lib/contracts";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
@@ -29,6 +30,24 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
   const { trigger } = useWebHaptics();
   const [screenOpen, setScreenOpen] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const [dictating, setDictating] = useState(false);
+  const selection = useRef([0, 0]);
+  const finishDictation = useCallback((text?: string, error?: string) => {
+    setDictating(false);
+    setError(error);
+    if (!text) return;
+    const [start, end] = selection.current;
+    const before = prompt.slice(0, start);
+    const after = prompt.slice(end);
+    const insert = (/\S$/.test(before) ? " " : "") + text + (/^[^\s.,!?]/.test(after) ? " " : "");
+    if (before.length + insert.length + after.length > 20000) return setError("Dictation would exceed the message limit.");
+    setPrompt(before + insert + after);
+    requestAnimationFrame(() => {
+      const cursor = start + insert.length;
+      promptRef.current?.focus();
+      promptRef.current?.setSelectionRange(cursor, cursor);
+    });
+  }, [prompt]);
   const path = `${botPath(bot.id)}/runs`;
   // Poll only the inexpensive run index, so a newly fired schedule appears
   // even if the conversation is already open. Each run's events use SSE.
@@ -71,7 +90,7 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
   }
   async function send(event?: FormEvent) {
     event?.preventDefault();
-    if (pending || (!prompt.trim() && !files.length)) return;
+    if (dictating || pending || (!prompt.trim() && !files.length)) return;
     void trigger("light");
     const text = prompt.trim();
     setPending(true); setError(undefined);
@@ -115,14 +134,22 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
           if (event.target.files) attach(event.target.files);
           event.target.value = "";
         }} />
-        <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full" aria-label="Attach images"
-          title="Attach up to 10 images, 5 MB each" disabled={pending || files.length >= limits.count} onClick={() => picker.current?.click()}><Paperclip /></Button>
-        <Textarea ref={promptRef} readOnly={pending} onPaste={event => {
+        {!dictating && <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full" aria-label="Attach images"
+          title="Attach up to 10 images, 5 MB each" disabled={pending || files.length >= limits.count} onClick={() => picker.current?.click()}><Paperclip /></Button>}
+        <Textarea ref={promptRef} readOnly={pending || dictating} onPaste={event => {
           if (event.clipboardData.files.length) { event.preventDefault(); attach(event.clipboardData.files); }
-        }} aria-label="Message" maxLength={20000} placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className="max-h-48 min-h-11 min-w-0 flex-1 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" onKeyDown={(event) => {
+        }} aria-label="Message" maxLength={20000} placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
-        <Button aria-label="Send message" type="submit" size="icon-lg" className="size-11 rounded-full" disabled={pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}</Button>
+        {dictating ? <Dictation api={api} botId={bot.id} onFinish={finishDictation} /> :
+          <Button type="button" variant="secondary" size="icon-lg" className="size-11 rounded-full" disabled={pending}
+            aria-label="Start dictation" title="Dictate up to 30 seconds" onClick={() => {
+              const input = promptRef.current!;
+              selection.current = [input.selectionStart, input.selectionEnd];
+              setError(undefined);
+              setDictating(true);
+            }}><Mic className="size-5" /></Button>}
+        <Button aria-label="Send message" type="submit" size="icon-lg" className="size-11 rounded-full" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}</Button>
       </form>
       <p className="mt-2 text-center text-[11px] text-muted-foreground">Bindu keeps working even when you leave.</p>
     </div>
