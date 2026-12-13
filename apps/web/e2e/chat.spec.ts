@@ -159,6 +159,14 @@ test("schedule panel, approvals and browser artifacts", async ({ page, request }
   await screen.getByRole("button",{name:"Open browser"}).click();
   const opened = screen.getByRole("region",{name:"Browser session"});
   await expect(opened.getByRole("img", { name: "Browser live view" })).toBeVisible();
+  await expect(screen.getByRole("combobox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await panel.getByRole("button", { name: "Close schedules" }).click();
+  await send(page, "A text-only follow-up");
+  await expect(page.getByTestId("assistant-reply").last()).toContainText("A text-only follow-up");
+  await page.getByRole("button", { name: `Schedules for ${name}` }).click();
+  await panel.getByRole("button", { name: "See bot’s screen" }).click();
+  await expect(opened.getByRole("img", { name: "Browser live view" })).toBeVisible();
   const control = opened.getByRole("button", { name: "Take control" });
   const dialogBox = await screen.boundingBox();
   const controlBox = await control.boundingBox();

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CronExpressionParser } from "cron-parser";
-import { decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus } from "./state.js";
+import { botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 import { verifyOwner } from "./auth.js";
 
@@ -12,6 +12,26 @@ function seed() {
 }
 
 describe("durable state", () => {
+  test("the screen follows browser events across turns within one bot", () => {
+    const state = seed();
+    expect(botScreen(state, "unknown")).toBeNull();
+    expect(botScreen(state, "bot-a")).toEqual({ artifacts: [] });
+    const runId = enqueue(state, "bot-a", "Browse").id;
+    const session = { id: "first", runId, status: "automating" } as const;
+    const artifact = { id: "image", runId, kind: "screenshot", contentType: "image/png" } as const;
+    emit(state, runId, { type: "browser", session });
+    emit(state, runId, { type: "artifact", artifact });
+    const next = enqueue(state, "bot-a", "Follow up").id;
+    const other = enqueue(state, "bot-b", "Browse").id;
+    emit(state, other, { type: "browser", session: { ...session, id: "other", runId: other } });
+    emit(state, other, { type: "artifact", artifact: { ...artifact, id: "other", runId: other } });
+    expect(botScreen(state, "bot-a")).toEqual({ session, artifacts: [artifact] });
+    emit(state, runId, { type: "browser", session: { ...session, status: "closed" } });
+    expect(botScreen(state, "bot-a")?.session?.status).toBe("closed");
+    const latest = { ...session, id: "second", runId: next };
+    emit(state, next, { type: "browser", session: latest });
+    expect(botScreen(state, "bot-a")).toEqual({ session: latest, artifacts: [artifact] });
+  });
   test("occurrences deduplicate by schedule and native due time", () => {
     const state = seed();
     const first = dispatchOccurrence(state, "schedule", 123);

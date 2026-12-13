@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Approval, Bot, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
+import type { Approval, Bot, BotScreen, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
 
 /** One owner's durable state. Actor keys are derived from verified identities. */
 export type OwnerState = {
@@ -30,6 +30,19 @@ type EventPayload = WithoutEnvelope<RunEvent>;
 /** Event cursors are monotonic across the owner actor, never message counts. */
 export function emit(state: OwnerState, runId: string, payload: EventPayload) {
   state.events.push({ id: state.nextEventId++, runId, at: new Date().toISOString(), ...payload });
+}
+
+/** Follow browser activity across turns, including actions after a run finished. */
+export function botScreen(state: OwnerState, botId: string): BotScreen | null {
+  if (!state.bots.some(bot => bot.id === botId)) return null;
+  const runs = new Set(state.runs.filter(run => run.botId === botId).map(run => run.id));
+  const screen: BotScreen = { artifacts: [] };
+  for (const event of state.events) {
+    if (!runs.has(event.runId)) continue;
+    if (event.type === "browser") screen.session = event.session;
+    if (event.type === "artifact") screen.artifacts.push(event.artifact);
+  }
+  return screen;
 }
 
 export function setStatus(state: OwnerState, run: Run, status: RunStatus) {

@@ -4,7 +4,7 @@ import { actor, setup } from "rivetkit";
 import { db } from "rivetkit/db";
 import type { Approval, Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
 import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
-import { decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
+import { botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
@@ -58,6 +58,7 @@ export const owner = actor({
       Object.assign(bot, input);
       return bot;
     },
+    screen: (c, botId: string) => botScreen(c.state, botId),
     runs: (c, botId: string) => c.state.bots.some((bot) => bot.id === botId)
       ? c.state.runs.filter((run) => run.botId === botId) : null,
     createRun: async (c, botId: string, prompt: string) => {

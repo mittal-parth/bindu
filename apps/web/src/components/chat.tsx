@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowUp, LoaderCircle, Monitor, ShieldCheck, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib/api";
-import type { Approval, Bot, Run } from "@/lib/contracts";
+import type { Approval, Bot, BotScreen, Run } from "@/lib/contracts";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotAvatar } from "./bot-avatar";
 import { defaultAvatar } from "@bindu/contracts/avatar";
@@ -101,28 +101,29 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
 }
 
 function ScreenDialog({ api, bot, runs, fixture, onClose }: { api: ApiClient; bot: Bot; runs: Run[]; fixture: boolean; onClose: () => void }) {
-  const [selectedId, setSelectedId] = useState<string | undefined>(runs.at(-1)?.id);
-  const selected = runs.find((run) => run.id === selectedId) ?? runs.at(-1);
+  const run = runs.at(-1);
+  const [screen, setScreen] = useState<BotScreen>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    api.json<BotScreen>(`${botPath(bot.id)}/screen`, { signal: controller.signal })
+      .then(setScreen)
+      .catch(cause => { if (!controller.signal.aborted) setError(message(cause)); });
+    return () => controller.abort();
+  }, [api, bot.id]);
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="flex h-svh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none">
       <DialogHeader className="shrink-0 border-b px-5 py-3 pr-12">
         <DialogTitle>{bot.name}’s screen</DialogTitle>
         <DialogDescription>Watch your bot work, or take control when needed.</DialogDescription>
-        {runs.length > 1 && <select aria-label="Browser run" className="mt-2 max-w-sm truncate rounded-md border bg-background px-2 py-1 text-sm" value={selected?.id ?? ""} onChange={(event) => setSelectedId(event.target.value)}>
-          {[...runs].reverse().map((run) => <option key={run.id} value={run.id}>{run.prompt.slice(0,100)}</option>)}
-        </select>}
       </DialogHeader>
-      {selected ? <ScreenRun key={selected.id} api={api} run={selected} fixture={fixture} /> : <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Send a message to start working with your bot.</div>}
+      {error ? <p role="alert" className="p-4 text-destructive">{error}</p> :
+        screen && run ? <BrowserPanel api={api} run={run} initialSession={screen.session} initialArtifacts={screen.artifacts} fixture={fixture} /> :
+        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+          {screen ? "Send a message to start working with your bot." : "Loading screen…"}
+        </div>}
     </DialogContent>
   </Dialog>;
-}
-
-function ScreenRun({ api, run, fixture }: { api: ApiClient; run: Run; fixture: boolean }) {
-  const { events, connection } = useRunEvents(api, run);
-  const sessions = events.flatMap((event) => event.type === "browser" ? [event.session] : []);
-  const artifacts = events.flatMap((event) => event.type === "artifact" ? [event.artifact] : []);
-  if (connection === "connecting" && !events.length) return <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">Loading screen…</div>;
-  return <BrowserPanel api={api} run={run} initialSession={sessions.at(-1)} initialArtifacts={artifacts} fixture={fixture} />;
 }
 
 /** A separate animated activity line under the last message, independent of the pointer. */
