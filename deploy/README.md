@@ -140,7 +140,7 @@ The stack deliberately retains versioned S3 buckets, EBS volumes and CloudWatch 
 
 Bindu saves the chat result before settling account usage. A failed accounting write retries after one second, doubling up to one minute. On wake, the owner actor uses pending markers to recover receipts from committed Pi responses. Retries reuse the original call IDs and timestamps. A provider response without usage cannot be charged from the transcript alone.
 
-The pilot stack creates a CloudWatch alarm on the API log group. Set the optional `UsageAlarmTopicArn` stack parameter to an existing SNS topic for notifications. Without a topic the alarm is visible in CloudWatch only.
+Check the API logs for these events.
 
 - Look for `UsageAccountingFailed` after three consecutive failures or a scheduling failure. Check Rivet storage and scheduler health. A pending marker survives until the accounting save succeeds.
 - Look for `UsageReportMissing` when a completed provider response has no usable counts. Verify provider usage reporting. Never replay a user request to reconstruct usage.

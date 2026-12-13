@@ -9,10 +9,6 @@ Parameters:
     Default: 'false'
     AllowedValues: ['false', 'true']
     Description: Leave false for the early Browser-only smoke gate.
-  UsageAlarmTopicArn:
-    Type: String
-    Default: ''
-    Description: Optional existing SNS topic for usage accounting incidents.
   BrowserName:
     Type: String
     Default: bindu_pilot
@@ -54,7 +50,6 @@ Rules:
       - Assert: !Not [!Equals [!Ref AppSecretArn, 'arn:aws:secretsmanager:ap-south-1:000000000000:secret:UNCONFIGURED']]
         AssertDescription: AppSecretArn is required when DeployHost is true.
 Conditions:
-  HasUsageAlarmTopic: !Not [!Equals [!Ref UsageAlarmTopicArn, '']]
   CreateHost: !Equals [!Ref DeployHost, 'true']
   RestoreState: !Not [!Equals [!Ref RestoreSnapshotId, '']]
   HasExpiry: !Not [!Equals [!Ref ExpiryDate, '']]
@@ -272,30 +267,6 @@ Resources:
     Properties:
       RetentionInDays: 30
       Tags: [{Key: Application, Value: bindu}]
-  UsageFailureMetric:
-    Type: AWS::Logs::MetricFilter
-    Condition: CreateHost
-    Properties:
-      LogGroupName: !Ref Logs
-      FilterPattern: '?UsageAccountingFailed ?UsageReportMissing'
-      MetricTransformations:
-        - MetricNamespace: !Sub 'Bindu/${AWS::StackName}'
-          MetricName: UsageFailures
-          MetricValue: '1'
-  UsageFailureAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: CreateHost
-    Properties:
-      AlarmDescription: Check the API log for persistent usage write failures or missing provider reports.
-      Namespace: !Sub 'Bindu/${AWS::StackName}'
-      MetricName: UsageFailures
-      Statistic: Sum
-      Period: 300
-      EvaluationPeriods: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      Threshold: 1
-      TreatMissingData: notBreaching
-      AlarmActions: !If [HasUsageAlarmTopic, [!Ref UsageAlarmTopicArn], !Ref 'AWS::NoValue']
   HostRole:
     Type: AWS::IAM::Role
     Condition: CreateHost

@@ -98,7 +98,7 @@ test("an ambiguous save, restart and duplicate retry charge each call once", asy
   expect(restarted.buffer).toEqual({});
 });
 
-test("persistent failures back off, raise an alarm and retain a repair marker", async () => {
+test("persistent failures back off, log an error and retain a repair marker", async () => {
   const job = pendingTurn();
   job.save.mockRejectedValue(new Error("offline"));
   for (let attempt = 0; attempt < 8; attempt++) await settleUsage(job, "run", attempt, true);
