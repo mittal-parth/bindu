@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createClient } from "rivetkit/client";
 import { registry } from "./actor.js";
 import { createHandler } from "./http.js";
-import type { Bot, Run, RunEvent, Schedule } from "@bindu/contracts";
+import type { Bot, Run, RunEvent, Schedule, TokenUsage } from "@bindu/contracts";
 
 let client: ReturnType<typeof createClient<typeof registry>>;
 let handler: ReturnType<typeof createHandler>;
@@ -215,3 +215,36 @@ test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("Flash reads an image after r
     }
   } finally {process.env.BINDU_MODEL_PROVIDER="fixture";}
 },120_000);
+
+test("usage requires authentication and starts empty on fixture accounts", async () => {
+  expect((await request("usage", "GET", undefined, "invalid")).status).toBe(401);
+  expect(await parsed(await request("usage", "GET", undefined, "fixture-bob"))).toMatchObject({input:0, output:0, bots:[], nextRecovery:null});
+});
+
+test.runIf(process.env.BINDU_USAGE_SMOKE === "1")("live usage is isolated and blocks another bot at the limit", async () => {
+  process.env.BINDU_MODEL_PROVIDER = "sarvam";
+  const priorLimit = process.env.BINDU_WEEKLY_TOKEN_LIMIT;
+  process.env.BINDU_WEEKLY_TOKEN_LIMIT = "1";
+  const bob = (path: string, method = "GET", body?: unknown) => request(path, method, body, "fixture-bob");
+  async function turn(name: string) {
+    const bot = await parsed<Bot>(await bob("bots", "POST", {name}));
+    const path = `bots/${bot.id}/runs`;
+    const run = await parsed<Run>(await bob(path, "POST", {prompt:"Say hello in one word."}));
+    return events(await bob(`${path}/${run.id}/events`));
+  }
+  try {
+    const alice = await parsed<TokenUsage>(await request("usage"));
+    expect((await turn("First")).at(-1)).toMatchObject({status:"completed"});
+    const usage = await parsed<TokenUsage>(await bob("usage"));
+    expect(usage.input).toBeGreaterThan(0);
+    expect(usage.output).toBeGreaterThan(0);
+    expect(usage.bots).toMatchObject([{name:"First", tokens:usage.input + usage.output}]);
+    expect(await parsed(await request("usage"))).toMatchObject({input:alice.input, output:alice.output});
+    expect(await turn("Second")).toContainEqual(expect.objectContaining({type:"error", message:expect.stringContaining("token limit")}));
+    expect(await parsed(await bob("usage"))).toMatchObject({input:usage.input, output:usage.output});
+  } finally {
+    process.env.BINDU_MODEL_PROVIDER = "fixture";
+    if (priorLimit === undefined) delete process.env.BINDU_WEEKLY_TOKEN_LIMIT;
+    else process.env.BINDU_WEEKLY_TOKEN_LIMIT = priorLimit;
+  }
+}, 90_000);

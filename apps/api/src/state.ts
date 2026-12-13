@@ -3,6 +3,7 @@ import type { Approval, Bot, BotScreen, Run, RunEvent, RunStatus, Schedule, Sche
 
 /** One owner's durable state. Actor keys are derived from verified identities. */
 export type OwnerState = {
+  usage: { at: number; botId: string; input: number; output: number }[];
   bots: Bot[];
   runs: Run[];
   events: RunEvent[];
@@ -18,7 +19,7 @@ export type OwnerState = {
 };
 
 export const newOwnerState = (): OwnerState => ({
-  bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1, botEngines: {}, baseByRun: {},
+  usage: [], bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1, botEngines: {}, baseByRun: {},
 });
 
 export const terminal = (status: RunStatus) =>

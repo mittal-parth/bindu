@@ -108,6 +108,7 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
       const path = url.pathname.split("/").slice(3);
       const [resource, botId, sub, id, action, approvalId] = path;
       const method = request.method;
+      if (resource === "usage" && path.length === 1 && method === "GET") return json(await owner.usage());
       const respond = (result: unknown, status = 200) => result == null ? notFound() : json(result, status);
       if (resource === "bots") {
         if (path.length === 1) {

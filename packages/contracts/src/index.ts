@@ -38,3 +38,13 @@ export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "artifact"; artifact: Artifact }
   | { type: "error"; message: string }
 );
+
+/** Owner-only snapshot. Daily buckets are consecutive 24-hour periods, oldest first. */
+export type TokenUsage = {
+  limit: number | null;
+  input: number;
+  output: number;
+  nextRecovery: number | null;
+  days: { end: number; input: number; output: number }[];
+  bots: { id: string; name: string; tokens: number }[];
+};

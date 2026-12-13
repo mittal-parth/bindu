@@ -8,6 +8,7 @@ import { botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerS
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
+import { usageMeter, usageSnapshot, limitMessage } from "./usage.js";
 import { runPiTurn } from "./pi.js";
 import { configuredGmailConnections, ProviderError } from "@bindu/providers";
 
@@ -25,6 +26,7 @@ export const owner = actor({
   onWake: async (c) => {
     // Migrate fixture actors created prior to harness selection without changing
     // the model assigned to an existing conversation.
+    c.state.usage ??= [];
     c.state.botEngines ??= {};
     c.state.baseByRun ??= {};
     for (const bot of c.state.bots) {
@@ -45,6 +47,7 @@ export const owner = actor({
     }
   },
   actions: {
+    usage: (c) => usageSnapshot(c.state),
     bots: (c) => c.state.bots,
     createBot: (c, name: string, instructions: string, avatar?: BotAvatar) => {
       const bot: Bot = { id: randomUUID(), name, instructions, avatar: avatar ?? { ...defaultAvatar }, createdAt: new Date().toISOString() };
@@ -168,7 +171,15 @@ export const owner = actor({
           const gmail = configuredGmailConnections();
           const ownerId = c.key[0];
           const findDraft = () => c.state.approvals.find(item => item.runId === run.id && c.state.gmailApprovalIds?.[item.id]);
+          const meter = usageMeter(c.state, bot.id);
+          // Keep rejected prompts out of Pi history. Recovery may only need to replay a saved answer.
+          if (c.state.baseByRun[run.id] === undefined && !meter.available()) {
+            emit(c.state, run.id, {type:"error", message:limitMessage});
+            setStatus(c.state, run, "failed");
+            return;
+          }
           const outcome = await runPiTurn({
+            meter,
             ownerId, db:c.db, bot:{...bot}, run:{...run},
             base:c.state.baseByRun[run.id],
             emitted:c.state.events.filter(event=>event.runId===run.id&&event.type==="text").map(event=>event.type==="text"?event.text:"").join(""),
@@ -225,7 +236,7 @@ export const owner = actor({
             setStatus(c.state, run, "waiting");
             return;
           }
-          if(outcome!=="completed")emit(c.state, run.id, {type:"error",message:outcome==="interrupted"?"Run interrupted during durable provider recovery":"Model turn did not complete"});
+          if(outcome!=="completed")emit(c.state, run.id, {type:"error",message:meter.blocked ? limitMessage : outcome==="interrupted"?"Run interrupted during durable provider recovery":"Model turn did not complete"});
           setStatus(c.state,run,outcome);
         } else if (run.prompt.toLowerCase().startsWith("/approve ")) {
           const approval = { id: randomUUID(), runId: run.id, summary: run.prompt.slice(9), status: "pending" as const };

@@ -6,10 +6,11 @@ import type { RawAccess } from "rivetkit/db";
 import type { Bot, Run } from "@bindu/contracts";
 import { chatImages } from "@bindu/providers";
 import { actorSqlite } from "./pi-sqlite.js";
-import { flash, sarvamModels } from "./sarvam.js";
+import { flash, sarvamModels, type Meter } from "./sarvam.js";
 import { webSearchExtension } from "./web-search.js";
 
 type PiHooks = {
+  meter: Meter;
   ownerId: string;
   db: RawAccess;
   bot: Bot;
@@ -84,7 +85,7 @@ export type PiOutcome = "completed" | "failed" | "interrupted" | "cancelled";
 export async function runPiTurn(hooks:PiHooks):Promise<PiOutcome> {
   const tavilyKey = process.env.TAVILY_API_KEY?.trim();
   const storage = await SqliteStorage.open(actorSqlite(hooks.db), {prefix:"b_"+hooks.bot.id.replaceAll("-","")+"_"});
-  const harness = await Harness.open(storage,{models:sarvamModels(),registry:turnTools(hooks,tavilyKey),onReport:report=>{
+  const harness = await Harness.open(storage,{models:sarvamModels(undefined, hooks.meter),registry:turnTools(hooks,tavilyKey),onReport:report=>{
     console.warn("Pi report",report.kind);
   }},context);
   try {

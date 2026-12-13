@@ -1,12 +1,14 @@
 import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 
+export type Meter = { check(): void; record(input: number, output: number): void };
+
 export const flash = {provider:"sarvam", modelId:"glm5.3-flash"};
 
 /** Companion's proven endpoint, with Pi-compatible OpenAI completion settings.
  * Resolve credentials per request; never put them in persisted model metadata.
  */
-export function sarvamModels(onProviderEvent?: () => void) {
+export function sarvamModels(onProviderEvent?: () => void, meter?: Meter) {
   const models = createModels();
   const model: Model<"openai-completions"> = {
     id:flash.modelId, name:"GLM 5.3 Flash", api:"openai-completions", provider:"sarvam",
@@ -24,15 +26,23 @@ export function sarvamModels(onProviderEvent?: () => void) {
       return key ? {auth:{apiKey:key,headers:{"api-subscription-key":key}}} : undefined;
     }}},
   });
-  if (onProviderEvent) {
+  if (onProviderEvent || meter) {
     const original = provider.streamSimple.bind(provider);
-    provider.streamSimple = (model, context, options) => original(model, context, {
-      ...options,
-      onProviderStreamEvent: async (data, streamModel) => {
-        onProviderEvent();
-        await options?.onProviderStreamEvent?.(data,streamModel);
-      },
-    });
+    provider.streamSimple = (model, context, options) => {
+      meter?.check();
+      const stream = original(model, context, {
+        ...options,
+        onProviderStreamEvent: async (data, streamModel) => {
+          onProviderEvent?.();
+          await options?.onProviderStreamEvent?.(data,streamModel);
+        },
+      });
+      // Observe the terminal response once, independent of Pi replay or UI subscriptions.
+      if (meter) void stream.result().then(({usage}) => {
+        meter.record(usage.input + usage.cacheRead + usage.cacheWrite, usage.output);
+      });
+      return stream;
+    };
   }
   models.setProvider(provider);
   return models;
