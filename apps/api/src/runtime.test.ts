@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,8 @@ let storage: string;
 beforeAll(async () => {
   storage = await mkdtemp(join(tmpdir(),"bindu-actor-test-"));
   process.env.RIVETKIT_STORAGE_PATH = storage;
+  process.env.BINDU_PROVIDER_DATA_DIR = storage;
+  delete process.env.BINDU_ARTIFACTS_BUCKET;
   process.env.BINDU_AUTH_MODE = "fixture";
   process.env.BINDU_MODEL_PROVIDER = "fixture";
   delete process.env.RIVET_ENDPOINT;
@@ -34,8 +37,8 @@ afterAll(async () => {
 }, 30_000);
 
 const request = (path: string, method = "GET", body?: unknown, user = "fixture-alice", cursor?: number) => handler(new Request("http://localhost/api/bindu/"+path, {
-  method, headers:{Authorization:"Bearer "+user,"Content-Type":"application/json",...(cursor === undefined ? {} : {"Last-Event-ID":String(cursor)})},
-  ...(body===undefined?{}:{body:JSON.stringify(body)}),
+  method, headers:{Authorization:"Bearer "+user,...(body instanceof FormData ? {} : {"Content-Type":"application/json"}),...(cursor === undefined ? {} : {"Last-Event-ID":String(cursor)})},
+  ...(body===undefined?{}:{body:body instanceof FormData ? body : JSON.stringify(body)}),
 }));
 const parsed = async <T>(response: Response): Promise<T> => {
   expect(response.ok).toBeTruthy();
@@ -166,5 +169,49 @@ test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live Pi runtime streams a ti
     const next=await events(await request(path+`/runs/${second.id}/events`));
     expect(next.at(-1)).toMatchObject({type:"status",status:"completed"});
     expect(next.filter(e=>e.type==="text").map(e=>e.text).join("")).toContain("Asia/Kolkata");
+  } finally {process.env.BINDU_MODEL_PROVIDER="fixture";}
+},120_000);
+
+async function pictures(count: number, prompt = "") {
+  const data = await sharp({create:{width:256,height:256,channels:3,background:"#ff0000"}}).png().toBuffer();
+  const form = new FormData();
+  form.append("prompt",prompt);
+  for (let i=0; i<count; i++) form.append("images",new Blob([new Uint8Array(data)],{type:"image/png"}),"sample.png");
+  return form;
+}
+
+test("image-only runs keep ten private images and reject invalid uploads",async()=>{
+  const bot=await parsed<Bot>(await request("bots","POST",{name:"Pictures"}));
+  const path="bots/"+bot.id;
+  const run=await parsed<Run>(await request(path+"/runs","POST",await pictures(10)));
+  expect(run.imageIds).toHaveLength(10);
+  const image=path+"/images/"+run.imageIds![0];
+  expect((await request(image)).headers.get("content-type")).toBe("image/jpeg");
+  expect((await request(image,"GET",undefined,"fixture-bob")).status).toBe(404);
+  expect((await request(image.replace(bot.id,"other"))).status).toBe(404);
+  expect((await request(path+"/runs","POST",await pictures(11))).status).toBe(400);
+  for (const [size,status] of [[50,400],[5*1024*1024+1,413]]) {
+    const bad = new FormData();
+    bad.append("images",new Blob([new Uint8Array(size)],{type:"image/png"}),"bad.png");
+    expect((await request(path+"/runs","POST",bad)).status).toBe(status);
+  }
+  expect(await parsed<Run[]>(await request(path+"/runs"))).toMatchObject([{prompt:"",imageIds:run.imageIds}]);
+});
+
+test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("Flash reads an image after reopening the conversation",async()=>{
+  process.env.BINDU_MODEL_PROVIDER="sarvam";
+  try {
+    const bot=await parsed<Bot>(await request("bots","POST",{name:"Vision"}));
+    const path="bots/"+bot.id+"/runs";
+    for (const [body,expected] of [
+      [await pictures(10,"Reply only with OK. Do not describe these images."), /^ok[.!]?$/i],
+      [{prompt:"What color were the images? Reply with a single English word."}, /^red[.!]?$/i],
+      [await pictures(1), /\S/],
+    ] as const) {
+      const run=await parsed<Run>(await request(path,"POST",body));
+      const all=await events(await request(path+"/"+run.id+"/events"));
+      expect(all.at(-1)).toMatchObject({type:"status",status:"completed"});
+      expect(all.filter(e=>e.type==="text").map(e=>e.text).join("").trim()).toMatch(expected);
+    }
   } finally {process.env.BINDU_MODEL_PROVIDER="fixture";}
 },120_000);

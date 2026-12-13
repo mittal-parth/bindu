@@ -2,7 +2,7 @@
 
 ## Selected harness
 
-Use Pi Durable with Sarvam's managed `glm5.3` model. The pinned versions are
+Use Pi Durable with Sarvam's managed `glm5.3-flash` model. The pinned versions are
 RivetKit **3.1.1**, and `@earendil-works/pi-durable`,
 `@earendil-works/pi-ai`, `@earendil-works/pi-schema` and
 `@earendil-works/chord` **1.7.0**. Node **24.22.3** was used in the gate.
@@ -25,6 +25,15 @@ already presented, the app terminates that run as **interrupted** instead of
 silently duplicating or replacing prior events. Mutating schedule tools do
 not replay an ambiguous tool call. The native cron registry is reconciled
 against persisted desired schedule state on wake.
+
+Existing Sarvam conversations switch to Flash on the next fresh turn.
+The previous model remains registered for recovery of in-flight requests.
+Chat accepts up to ten still JPEG, PNG or WebP images per message, each up to
+5 MB and 50 megapixels. The API strips metadata and fits images to JPEGs
+up to 1800 pixels on the longest edge. It saves them under the private
+artifact prefix in S3 when `BINDU_ARTIFACTS_BUCKET` is set, or under
+`BINDU_PROVIDER_DATA_DIR` locally. Pi also persists the inline images in its
+conversation history for follow-up requests.
 
 ## Repeatable checks
 

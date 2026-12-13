@@ -559,3 +559,31 @@ test("Gmail authorization, refresh and disconnect in the app dialog", async ({ p
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
+
+test("attach, paste, drop and reopen private chat images", async ({page}) => {
+  await signIn(page);
+  await createBot(page, "Photos");
+  const input = page.locator('input[type="file"]');
+  const image = {name:"sample.png",mimeType:"image/png",buffer:await page.screenshot()};
+  await input.setInputFiles(Array(11).fill(image));
+  await expect(page.getByRole("region", {name:"Chat with Photos"}).getByRole("alert")).toContainText("10 images");
+  await input.setInputFiles(image);
+  const box = page.getByRole("textbox",{name:"Message"});
+  await box.evaluate((element,bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)],"paste.png",{type:"image/png"}));
+    element.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+  }, [...image.buffer]);
+  await expect(page.getByLabel("Remove image 2")).toBeVisible();
+  await box.evaluate((element,bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)],"drop.png",{type:"image/png"}));
+    element.dispatchEvent(new DragEvent("drop",{dataTransfer:data,bubbles:true,cancelable:true}));
+  }, [...image.buffer]);
+  await page.getByLabel("Remove image 3").click();
+  await page.getByRole("button",{name:"Send message"}).click();
+  await expect(page.getByRole("img",{name:"Attachment 2"})).toBeVisible();
+  await page.reload();
+  await page.getByLabel("Open image 1").click();
+  await expect(page.getByRole("dialog").getByRole("img",{name:"Attached image"})).toBeVisible();
+});

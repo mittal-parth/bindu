@@ -1,3 +1,4 @@
+import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -36,4 +37,33 @@ export class FixtureStore {
       await rm(temp, { force: true }).catch(() => {});
     }
   }
+}
+
+/** Keep chat media outside the run index, scoped to the authenticated owner and bot. */
+export function chatImages(owner: string, bot: string) {
+  const bucket = process.env.BINDU_ARTIFACTS_BUCKET;
+  const local = new FixtureStore(process.env.BINDU_PROVIDER_DATA_DIR ?? join(process.cwd(), ".rivet", "provider-data"));
+  const path = (id: string) => (process.env.BINDU_ARTIFACTS_PREFIX ?? "bindu/artifacts/") +
+    "chat/" + key(owner) + "/" + key(bot) + "/" + key(id) + ".jpg";
+  return {
+    async write(id: string, bytes: Buffer) {
+      if (!bucket) return local.write("chat", path(id), bytes.toString("base64"));
+      await imageClient().send(new PutObjectCommand({Bucket:bucket, Key:path(id), Body:bytes, ContentType:"image/jpeg"}));
+    },
+    async read(id: string) {
+      if (!bucket) return local.read<string>("chat", path(id));
+      try {
+        const result = await imageClient().send(new GetObjectCommand({Bucket:bucket, Key:path(id)}));
+        return result.Body?.transformToString("base64");
+      } catch (error) {
+        if (error instanceof NoSuchKey) return undefined;
+        throw error;
+      }
+    },
+  };
+}
+
+let client: S3Client | undefined;
+function imageClient() {
+  return client ??= new S3Client({region:process.env.AWS_REGION});
 }

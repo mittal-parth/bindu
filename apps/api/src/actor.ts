@@ -61,9 +61,9 @@ export const owner = actor({
     screen: (c, botId: string) => botScreen(c.state, botId),
     runs: (c, botId: string) => c.state.bots.some((bot) => bot.id === botId)
       ? c.state.runs.filter((run) => run.botId === botId) : null,
-    createRun: async (c, botId: string, prompt: string) => {
+    createRun: async (c, botId: string, prompt: string, imageIds?: string[]) => {
       if (!c.state.bots.some((bot) => bot.id === botId)) return null;
-      const run = enqueue(c.state, botId, prompt);
+      const run = enqueue(c.state, botId, prompt, imageIds);
       c.log.info({msg:"Run admitted",runId:run.id,status:"queued"});
       await c.saveState({ immediate: true });
       await c.schedule.after(10, "pump");
@@ -158,7 +158,7 @@ export const owner = actor({
           setStatus(c.state, run, "failed");
           return;
         }
-        const schedule = await scheduleCommand(c, run.botId, run.prompt) ?? (engine === "fixture" ? await demoSchedule(c, run.botId, run.prompt) : undefined);
+        const schedule = run.imageIds?.length ? undefined : await scheduleCommand(c, run.botId, run.prompt) ?? (engine === "fixture" ? await demoSchedule(c, run.botId, run.prompt) : undefined);
         if (run.status !== "running") return;
         if (schedule !== undefined) {
           emit(c.state, run.id, {type:"text",text:schedule});
@@ -169,7 +169,7 @@ export const owner = actor({
           const ownerId = c.key[0];
           const findDraft = () => c.state.approvals.find(item => item.runId === run.id && c.state.gmailApprovalIds?.[item.id]);
           const outcome = await runPiTurn({
-            db:c.db, bot:{...bot}, run:{...run},
+            ownerId, db:c.db, bot:{...bot}, run:{...run},
             base:c.state.baseByRun[run.id],
             emitted:c.state.events.filter(event=>event.runId===run.id&&event.type==="text").map(event=>event.type==="text"?event.text:"").join(""),
             storeBase:async base=>{

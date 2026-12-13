@@ -1,3 +1,5 @@
+import { chatImages, ProviderError } from "@bindu/providers";
+import { imageMessage } from "./chat-images.js";
 import { type Client } from "rivetkit";
 import { setTimeout as wait } from "node:timers/promises";
 import { z } from "zod";
@@ -119,10 +121,23 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
           return respond(await owner.updateBot(botId, await body(request, botFields.partial())));
         }
         if (sub === "screen" && path.length === 3 && method === "GET") return respond(await owner.screen(botId));
+        if (sub === "images" && path.length === 4 && method === "GET") {
+          if (!z.uuid().safeParse(id).success) return notFound();
+          const data = await chatImages(ownerId, botId).read(id);
+          if (!data) return notFound();
+          return new Response(Buffer.from(data, "base64"), {headers:{
+            "Content-Type":"image/jpeg", "Cache-Control":"private, no-store", "X-Content-Type-Options":"nosniff",
+          }});
+        }
         if (sub === "runs") {
           if (path.length === 3) {
             if (method === "GET") return respond(await owner.runs(botId));
             if (method === "POST") {
+              if (request.headers.get("content-type")?.startsWith("multipart/form-data")) {
+                if (!(await owner.bots()).some(bot => bot.id === botId)) return notFound();
+                const {prompt, imageIds} = await imageMessage(request, ownerId, botId);
+                return respond(await owner.createRun(botId, prompt, imageIds), 202);
+              }
               const input = await body(request, z.object({prompt:z.string().trim().min(1).max(20_000)}).strict());
               return respond(await owner.createRun(botId, input.prompt), 202);
             }
@@ -158,6 +173,7 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
       if (provider) return await providerResponse(owner, provider, ownerId, request);
       return notFound();
     } catch (error) {
+      if (error instanceof ProviderError) return json({error:error.message}, error.status);
       if (error instanceof z.ZodError || error instanceof SyntaxError) return json({error:"Invalid request"}, 400);
       return json({error:"Request failed"}, 500);
     }

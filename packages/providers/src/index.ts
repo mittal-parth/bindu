@@ -109,3 +109,4 @@ export function createProviderRouter(options: {dataDir?: string; browserProvider
   }
   return { handle, browser, connections, close: () => browser.shutdown() };
 }
+export { chatImages } from "./store.js";

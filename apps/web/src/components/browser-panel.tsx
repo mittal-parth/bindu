@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- Private blob and inline replay images must never be sent to an image optimizer. */
 /** Owner-only browser views and artifacts are fetched with a bearer token, not public URLs. */
 import { useEffect, useState } from "react";
+import { PrivateImage } from "./private-image";
 import { Camera, Monitor } from "lucide-react";
 import type { Artifact, BrowserSession, Run } from "@/lib/contracts";
 import { type ApiClient, message, post, runPath } from "@/lib/api";
@@ -76,37 +77,6 @@ export function BrowserPanel({ api, run, initialSession, initialArtifacts, fixtu
       </> : <Button disabled={pending} onClick={() => void action("start")}><Monitor /> Open browser</Button>}
     </footer>
   </section>;
-}
-
-function PrivateImage({ api, path, label, refreshMs, className }: { api: ApiClient; path: string; label: string; refreshMs?: number; className?: string }) {
-  const [src, setSrc] = useState<string>();
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    const controller = new AbortController();
-    let current: string | undefined;
-    let inFlight = false;
-    async function load() {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const response = await api.request(path, { signal: controller.signal });
-        const blob = await response.blob();
-        if (!["image/png", "image/jpeg", "image/webp"].includes(blob.type)) throw new Error("Unsupported image type.");
-        if (controller.signal.aborted) return;
-        const next = URL.createObjectURL(blob);
-        if (current) URL.revokeObjectURL(current);
-        current = next; setSrc(next); setError(undefined);
-      } catch (cause) { if (!controller.signal.aborted) setError(message(cause)); }
-      finally { inFlight = false; }
-    }
-    void load();
-    const timer = refreshMs ? setInterval(() => void load(), refreshMs) : undefined;
-    return () => {
-      controller.abort(); clearInterval(timer);
-      if (current) URL.revokeObjectURL(current);
-    };
-  }, [api, path, refreshMs]);
-  return <>{src && <img src={src} alt={label} className={className ?? "w-full rounded-md border object-contain"} />}{error && <p role="alert" className="text-xs text-destructive">{error}</p>}{!src && !error && <p className="text-xs text-muted-foreground">Loading {label.toLowerCase()}…</p>}</>;
 }
 
 type Frame = { at: string; image: string };

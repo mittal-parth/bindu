@@ -50,9 +50,9 @@ export function setStatus(state: OwnerState, run: Run, status: RunStatus) {
   emit(state, run.id, { type: "status", status });
 }
 
-export function enqueue(state: OwnerState, botId: string, prompt: string): Run {
+export function enqueue(state: OwnerState, botId: string, prompt: string, imageIds?: string[]): Run {
   if (!state.bots.some((bot) => bot.id === botId)) throw new Error("Bot not found");
-  const run: Run = { id: randomUUID(), botId, prompt, createdAt: new Date().toISOString(), status: "queued" };
+  const run: Run = { id: randomUUID(), botId, prompt, ...(imageIds?.length ? {imageIds} : {}), createdAt: new Date().toISOString(), status: "queued" };
   state.runs.push(run);
   emit(state, run.id, { type: "status", status: "queued" });
   return run;

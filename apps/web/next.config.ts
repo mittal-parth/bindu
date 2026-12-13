@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  experimental: { proxyClientMaxBodySize: "51mb" },
   turbopack: {
     resolveAlias: {
       dcv: "./public/nice-dcv-web-client-sdk/dcvjs-esm/dcv.js",

@@ -14,7 +14,7 @@ import { AssistantEntry, createRegistry, Harness, defineTool, defineExtension } 
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { obj, num } from "@earendil-works/pi-schema";
 import { actorSqlite } from "../src/pi-sqlite.js";
-import { sarvamModels } from "../src/sarvam.js";
+import { flash, sarvamModels } from "../src/sarvam.js";
 
 const gateActor = actor({
   db:db(),
@@ -39,7 +39,7 @@ const gateActor = actor({
       })]}));
       const harness=await Harness.open(await SqliteStorage.open(actorSqlite(c.db),{prefix:"gate_"}),{models,registry:extensions},context);
       try {
-        const root=await harness.root(context,{agent:{model:{provider:"sarvam",modelId:"glm5.3"}}});
+        const root=await harness.root(context,{agent:{model:flash}});
         const watch=await root.watch(context);
         let updates=0;
         let partialUpdates=0;

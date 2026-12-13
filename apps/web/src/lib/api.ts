@@ -13,7 +13,7 @@ export function createApi(auth: ClientAuth) {
     if (!token) throw new ApiError(401, "Sign in again to continue.");
     const headers = new Headers(options.headers);
     headers.set("Authorization", `Bearer ${token}`);
-    if (options.body) headers.set("Content-Type", "application/json");
+    if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
     const response = await fetch(`/api/bindu${path}`, { ...options, headers, cache: "no-store" });
     if (!response.ok) {
       const body = await response.json().catch(() => undefined) as { error?: unknown } | undefined;

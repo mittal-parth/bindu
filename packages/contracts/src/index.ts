@@ -3,7 +3,8 @@ import type { BotAvatar } from "./avatar.js";
 
 export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar };
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
-export type Run = { id: string; botId: string; prompt: string; status: RunStatus; createdAt: string };
+export const chatImageLimits = { count: 10, bytes: 5 * 1024 * 1024, types: ["image/jpeg", "image/png", "image/webp"] };
+export type Run = { id: string; botId: string; prompt: string; imageIds?: string[]; status: RunStatus; createdAt: string };
 export type Approval = {
   id: string;
   runId: string;
