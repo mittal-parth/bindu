@@ -165,7 +165,7 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await createBot(page, "Inbox assistant");
   const address = page.url();
   await page.getByRole("button", { name: "Connections", exact: true }).click();
-  const panel = page.getByRole("region", { name: "Connected accounts" });
+  const panel = page.getByRole("dialog", { name: "Connect apps" });
   await panel.getByRole("button", { name: "Connect demo inbox" }).click();
   await expect(panel.getByText("Demo inbox · connected", {exact:true})).toBeVisible();
   await page.reload();
@@ -173,6 +173,7 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await expect(panel.getByText("Demo inbox · connected", {exact:true})).toBeVisible();
   await panel.getByRole("button", { name: "Read inbox" }).click();
   await expect(panel.getByText("Welcome to the demo inbox")).toBeVisible();
+  await panel.getByRole("button", { name: "Close connections" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
   await page.goto(address);
@@ -414,4 +415,82 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   await expect.poll(() => activity.getAttribute("data-look")).not.toBe(initialLook);
   await approval.getByRole("button",{name:"Deny"}).click();
   await expect(page.locator('[data-shape="rocket"][data-state="waiting"]')).toHaveCount(0);
+});
+
+test.describe("mobile navigation", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("swipe between chat and bot search, then dismiss apps", async ({ page }) => {
+    const client = await page.context().newCDPSession(page);
+    async function swipe(x: number, y: number, dx: number, dy: number) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 5; i++) {
+        await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }] });
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+
+    await signIn(page);
+    await createBot(page, "Pocket assistant");
+    const chatUrl = page.url();
+    const nav = page.getByRole("navigation", { name: "Bots" });
+    const draft = page.getByRole("textbox", { name: "Message" });
+    await draft.fill("Unsent draft");
+    await page.evaluate(() => {
+      navigator.vibrate = (pattern) => {
+        if (pattern !== 0) document.body.dataset.vibrated = "true";
+        return true;
+      };
+    });
+    await swipe(70, 300, 5, 140);
+    await expect(nav).toBeHidden();
+    await swipe(40, 300, 200, 5);
+    await expect(nav).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute("data-vibrated", "true");
+    await expect(page).toHaveURL(chatUrl);
+    expect((await nav.boundingBox())?.width).toBe(390);
+    await expect(draft).toBeHidden();
+    await capture(page, "mobile-bots.png");
+    const search = nav.getByRole("searchbox");
+    await search.fill("missing-bot");
+    await expect(nav.getByText("No matching bots")).toBeVisible();
+    await search.fill("POCKET");
+    await nav.getByRole("link", { name: /Pocket assistant/ }).click();
+    await expect(draft).toHaveValue("Unsent draft");
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await nav.getByRole("button", { name: "Connections" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect apps" });
+    await expect(dialog.getByText(/Demo inbox/)).toBeVisible();
+    await expect(dialog).toHaveCSS("transform", "none");
+    await capture(page, "mobile-apps.png");
+    const bounds = (await dialog.boundingBox())!;
+    expect(bounds.width).toBe(390);
+    expect(bounds.y + bounds.height).toBeCloseTo(844, 0);
+    await swipe(185, bounds.y + 20, 0, 125);
+    await expect(dialog).toBeHidden();
+    await swipe(300, 340, -180, 0);
+    await expect(draft).toHaveValue("Unsent draft");
+  });
+});
+
+test("Gmail authorization, refresh and disconnect in the app dialog", async ({ page }) => {
+  const gmail = { id: "test-gmail", app: "gmail" };
+  const connectLink = "https://example.com/authorize";
+  let pending = true;
+  await page.route("**/api/bindu/connections", (route) => route.fulfill({
+    json: [pending ? { ...gmail, status: "pending", connectLink } : { ...gmail, status: "connected" }],
+  }));
+  await page.route("**/api/bindu/connections/test-gmail/revoke", (route) =>
+    route.fulfill({ json: { ...gmail, status: "revoked" } }));
+  await signIn(page);
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Connect apps" });
+  await expect(dialog.getByRole("link", { name: "Authorize Gmail" })).toHaveAttribute("href", connectLink);
+  pending = false;
+  await dialog.getByRole("button", { name: "Check connection" }).click();
+  await expect(dialog.getByText("1 connected")).toBeVisible();
+  await dialog.getByRole("button", { name: "Disconnect" }).click();
+  await expect(dialog.getByRole("button", { name: "Connect Gmail" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });

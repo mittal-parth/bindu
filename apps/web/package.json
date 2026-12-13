@@ -30,8 +30,10 @@
     "radix-ui": "1.8.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-swipeable": "7.0.2",
     "streamdown": "2.5.0",
-    "use-stick-to-bottom": "1.1.6"
+    "use-stick-to-bottom": "1.1.6",
+    "web-haptics": "0.0.6"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

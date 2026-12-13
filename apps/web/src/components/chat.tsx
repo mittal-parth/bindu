@@ -1,7 +1,7 @@
 "use client";
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { ArrowUp, LoaderCircle, Monitor, Plug, ShieldCheck, Square } from "lucide-react";
+import { ArrowUp, LoaderCircle, Monitor, ShieldCheck, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib/api";
 import type { Approval, Bot, Run } from "@/lib/contracts";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
@@ -10,7 +10,7 @@ import { defaultAvatar } from "@bindu/contracts/avatar";
 import { BrowserPanel } from "./browser-panel";
 import { SchedulesPanel } from "./schedules-panel";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
-import { ConnectionPanel } from "./connection-panel";
+import { useWebHaptics } from "web-haptics/react";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "./ai-elements/conversation";
@@ -21,7 +21,7 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
   const [prompt, setPrompt] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
-  const [connections, setConnections] = useState(false);
+  const { trigger } = useWebHaptics();
   const [screenOpen, setScreenOpen] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const path = `${botPath(bot.id)}/runs`;
@@ -58,6 +58,7 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
   async function send(event?: FormEvent) {
     event?.preventDefault();
     if (pending || !prompt.trim()) return;
+    void trigger("light");
     const text = prompt.trim();
     setPending(true); setError(undefined);
     try {
@@ -75,22 +76,16 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
           {runs === undefined && !error && <p className="text-center text-sm text-muted-foreground">Loading conversation…</p>}
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
-          {connections && <ConnectionPanel api={api} fixture={fixture} onClose={() => setConnections(false)} />}
         </ConversationContent>}
       <ConversationScrollButton aria-label="Scroll to latest message" />
     </Conversation>
     <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 pt-2">
       {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
-      {/* A fixture connection card must remain reachable even before a first turn. */}
-      {connections && runs?.length === 0 && <ConnectionPanel api={api} fixture={fixture} onClose={() => setConnections(false)} />}
-      <form onSubmit={send} className="rounded-2xl border bg-card p-2 shadow-xs focus-within:ring-1 focus-within:ring-ring">
-        <Textarea ref={promptRef} aria-label="Message" maxLength={20000} placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className="max-h-48 min-h-14 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" onKeyDown={(event) => {
+      <form onSubmit={send} className="flex items-end gap-1 rounded-2xl border bg-card p-2 shadow-xs focus-within:ring-1 focus-within:ring-ring">
+        <Textarea ref={promptRef} aria-label="Message" maxLength={20000} placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className="max-h-48 min-h-11 min-w-0 flex-1 resize-none border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent" onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
-        <div className="flex items-center justify-between gap-2 px-1 pb-1">
-          <Button aria-expanded={connections} variant="ghost" type="button" onClick={() => setConnections(!connections)}><Plug /> Connections</Button>
-          <Button aria-label="Send message" type="submit" size="icon-lg" className="rounded-full" disabled={pending || !prompt.trim()}>{pending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}</Button>
-        </div>
+        <Button aria-label="Send message" type="submit" size="icon-lg" className="size-11 rounded-full" disabled={pending || !prompt.trim()}>{pending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}</Button>
       </form>
       <p className="mt-2 text-center text-[11px] text-muted-foreground">Bindu keeps working even when you leave.</p>
     </div>

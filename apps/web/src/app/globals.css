@@ -175,3 +175,22 @@
     @apply font-sans;
   }
 }
+
+@keyframes show-bots {
+  from { transform: translateX(-100%); }
+}
+
+@keyframes show-apps {
+  from { transform: translateY(100%); }
+}
+
+@keyframes hide-apps {
+  to { transform: translateY(100%); }
+}
+
+/* Keep horizontal bot gestures from also navigating browser history. */
+@media (width < 48rem) {
+  html:has(.bot-shell) {
+    overscroll-behavior-x: none;
+  }
+}

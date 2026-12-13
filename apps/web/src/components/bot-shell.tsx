@@ -3,13 +3,16 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Menu, Plus, Settings2, LogOut } from "lucide-react";
+import { CalendarClock, Menu, Search, X, Plus, Settings2, LogOut } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot } from "@/lib/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
 import { signOut } from "@/app/auth/actions";
 import { AvatarPicker, BotAvatar } from "./bot-avatar";
 import { defaultAvatar, type BotAvatar as ChosenAvatar } from "@bindu/contracts/avatar";
+import { useSwipeable } from "react-swipeable";
+import { useWebHaptics } from "web-haptics/react";
+import { ConnectionPanel } from "./connection-panel";
 import { Chat } from "./chat";
 import { ThemeToggle } from "./theme-toggle";
 import { Button } from "./ui/button";
@@ -24,10 +27,30 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
   const [error, setError] = useState<string>();
   const [modal, setModal] = useState<"new" | "edit" | null>(null);
   const [schedules, setSchedules] = useState(false);
-  const [sidebar, setSidebar] = useState(false);
+  const [sidebar, setSidebar] = useState(!initialBotId);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const router = useRouter();
   const active = initialBotId ? bots?.find((bot) => bot.id === initialBotId) : bots?.[0];
+  const [query, setQuery] = useState("");
+  const { trigger } = useWebHaptics();
+  const filtered = bots?.filter((bot) => bot.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  function navigate(open: boolean) {
+    void trigger("selection");
+    setSidebar(open);
+    setQuery("");
+    if (open) setSchedules(false);
+  }
+  const swipe = useSwipeable({
+    delta: 60,
+    swipeDuration: 700,
+    onSwiped: ({ dir, absX, absY, event }) => {
+      if (!window.matchMedia("(width < 48rem)").matches || absX < absY * 2) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, pre, table, [role=dialog]")) return;
+      if (dir === "Right" && !sidebar) navigate(true);
+      if (dir === "Left" && sidebar && active) navigate(false);
+    },
+  });
   useEffect(() => {
     let live = true;
     void api.json<Bot[]>("/bots").then(
@@ -44,35 +67,51 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
     } else {
       const created = await api.json<Bot>("/bots", post({ name, instructions, avatar }));
       setBots((previous) => [...(previous ?? []), created]);
+      setQuery("");
       setSidebar(false);
       router.push(`/bots/${encodeURIComponent(created.id)}`);
     }
     setModal(null);
   }
 
-  return <div className="flex h-svh overflow-hidden">
-    {sidebar && <button aria-label="Close navigation" className="fixed inset-0 z-20 bg-black/20 md:hidden" onClick={() => setSidebar(false)} />}
-    <nav aria-label="Bots" className={cn("flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground", "fixed inset-y-0 left-0 z-30 md:static", !sidebar && "max-md:hidden")}>
-      <div className="flex h-14 items-center justify-between px-4">
+  return <div {...swipe} className="bot-shell flex h-dvh overflow-hidden max-md:touch-pan-y max-md:touch-pinch-zoom">
+    <nav aria-label="Bots" className={cn("max-md:fixed max-md:inset-0 max-md:z-30 max-md:motion-safe:animate-[show-bots_180ms_ease-out] flex w-full shrink-0 flex-col bg-sidebar text-sidebar-foreground md:w-64 md:border-r", !sidebar && "max-md:hidden")}>
+      <div className="flex h-14 shrink-0 items-center justify-between px-4">
         <Link href="/" className="flex items-center gap-2 text-sm font-semibold"><span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">b</span> Bindu</Link>
-        <Button aria-label="New bot" variant="ghost" size="icon-sm" onClick={() => setModal("new")}><Plus /></Button>
+        <div className="flex gap-1">
+          <Button aria-label="New bot" variant="ghost" size="icon-lg" className="max-md:size-11" onClick={() => setModal("new")}><Plus /></Button>
+          {active && <Button aria-label="Close navigation" variant="ghost" className="size-11 md:hidden" onClick={() => navigate(false)}><X /></Button>}
+        </div>
       </div>
       <div className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bots</div>
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2">
-        {bots?.map((bot) => <Link key={bot.id} href={`/bots/${encodeURIComponent(bot.id)}`} onClick={() => setSidebar(false)} aria-current={bot.id === active?.id ? "page" : undefined} className={cn("flex min-w-0 items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-sidebar-accent", bot.id === active?.id && "bg-sidebar-accent")}>
+        {filtered?.map((bot) => <Link key={bot.id} href={`/bots/${encodeURIComponent(bot.id)}`} onNavigate={(event) => {
+          // Re-navigating to this route would remount chat and discard its draft.
+          if (bot.id === initialBotId) event.preventDefault();
+          navigate(false);
+        }} aria-current={bot.id === active?.id ? "page" : undefined} className={cn("flex min-w-0 shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-sidebar-accent", bot.id === active?.id && "bg-sidebar-accent")}>
           <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={48} followPointer="expressive" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{bot.name}</span><span className="block truncate text-xs text-muted-foreground">{previews[bot.id] || "Your assistant"}</span></span>
         </Link>)}
+        {error && <p role="alert" className="p-3 text-sm text-destructive md:hidden">{error}</p>}
+        {bots && bots.length > 0 && !filtered?.length && <p role="status" className="p-3 text-sm text-muted-foreground">No matching bots</p>}
         {bots?.length === 0 && <p className="p-3 text-sm text-muted-foreground">No chats yet</p>}
       </div>
-      <div className="flex items-center gap-2 border-t p-3">
+      <div className="flex items-center gap-2 p-3">
+        <label className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" aria-label="Search bots" placeholder="Search bots" value={query} onChange={(event) => setQuery(event.target.value)} className="h-11 rounded-full bg-background pl-9 md:h-10" />
+        </label>
+        <ConnectionPanel api={api} fixture={clientAuth.mode === "fixture"} />
+      </div>
+      <div className="flex items-center gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold">{account.label[0]?.toUpperCase()}</span>
         <span className="min-w-0 flex-1 truncate text-xs" title={account.label}>{account.label}</span>
         <form action={signOut}><Button aria-label="Sign out" size="icon-sm" variant="ghost" type="submit"><LogOut /></Button></form>
       </div>
     </nav>
-    <section className="flex min-w-0 flex-1 flex-col">
+    <section className={cn("flex min-w-0 flex-1 flex-col", sidebar && "max-md:invisible")}>
       <header className="relative flex h-14 shrink-0 items-center justify-between border-b gap-1 px-3">
-        <div className="flex shrink-0 items-center"><Button variant="ghost" aria-label="Open navigation" size="icon-sm" className="md:hidden" onClick={() => setSidebar(true)}><Menu /></Button></div>
+        <div className="flex shrink-0 items-center"><Button variant="ghost" aria-label="Open navigation" size="icon-lg" className="size-11 md:hidden" onClick={() => navigate(true)}><Menu /></Button></div>
         {active ? <div className="flex min-w-0 items-center gap-1.5">
           <button aria-expanded={schedules} aria-label={`Schedules for ${active.name}`} className="flex min-w-0 items-center gap-2 rounded-full px-2 py-1 hover:bg-muted" onClick={() => setSchedules((open) => !open)}>
             <BotAvatar avatar={active.avatar ?? defaultAvatar} size={32} followPointer={false} /><h1 className="truncate text-sm font-semibold">{active.name}</h1><CalendarClock className="hidden size-3.5 text-muted-foreground sm:block" />
