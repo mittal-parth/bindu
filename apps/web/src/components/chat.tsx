@@ -72,7 +72,7 @@ export function Chat({ api, bot, fixture, showDetails, onCloseDetails, onPreview
     <Conversation className="min-h-0">
       {runs?.length === 0 && !pending ? <ConversationEmptyState icon={<BotAvatar avatar={bot.avatar ?? defaultAvatar} size={64} />} title={`Say hello to ${bot.name}`} description="Ask anything. Your bot can keep working after you close this tab." /> :
         <ConversationContent scrollClassName="overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-3xl gap-4 px-4 py-6" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
-          {runs === undefined && !error && <p className="text-center text-sm text-muted-foreground">Loading conversation…</p>}
+          {runs === undefined && !error && <p className="chat-loading text-center text-sm text-muted-foreground">Loading conversation…</p>}
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
           {connections && <ConnectionPanel api={api} fixture={fixture} onClose={() => setConnections(false)} />}
@@ -182,7 +182,7 @@ function RunCard({ api, bot, run }: { api: ApiClient; bot: Bot; run: Run }) {
     {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}
     {terminal && currentStatus !== "completed" && <p className="text-xs capitalize text-muted-foreground">{currentStatus}</p>}
     {connection === "reconnecting" && <p className="text-xs text-muted-foreground">Reconnecting…</p>}
-    {connection === "connecting" && terminal && !text && <p className="text-xs text-muted-foreground">Loading reply…</p>}
+    {connection === "connecting" && terminal && !text && <p className="chat-loading text-xs text-muted-foreground">Loading reply…</p>}
     {(errors.length > 0 || failure || actionError) && <div role="alert" className="text-sm text-destructive">{[...errors, failure, actionError].filter(Boolean).join(" ")}</div>}
     {!terminal && <ThinkingIndicator bot={bot}
       state={currentStatus === "waiting" ? "waiting" : text ? "working" : "thinking"}

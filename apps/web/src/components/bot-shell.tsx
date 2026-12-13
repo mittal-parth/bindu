@@ -1,8 +1,8 @@
 "use client";
 /** Bot navigation, settings and one chat per bot, adapted from Companion's shell. */
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import Link, { type LinkProps } from "next/link";
+import { usePathname } from "next/navigation";
 import { CalendarClock, Menu, Plus, Settings2, LogOut } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot } from "@/lib/contracts";
@@ -18,7 +18,7 @@ import { Textarea } from "./ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { cn } from "@/lib/utils";
 
-export function BotShell({ account, clientAuth, initialBotId }: { account: Account; clientAuth: ClientAuth; initialBotId?: string }) {
+export function BotShell({ account, clientAuth }: { account: Account; clientAuth: ClientAuth }) {
   const api = useMemo(() => createApi(clientAuth), [clientAuth]);
   const [bots, setBots] = useState<Bot[]>();
   const [error, setError] = useState<string>();
@@ -26,8 +26,27 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
   const [schedules, setSchedules] = useState(false);
   const [sidebar, setSidebar] = useState(false);
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const router = useRouter();
-  const active = initialBotId ? bots?.find((bot) => bot.id === initialBotId) : bots?.[0];
+  const pathname = usePathname();
+  const active = pathname === "/" ? bots?.[0] : bots?.find((bot) => botPath(bot.id) === pathname);
+
+  // Both routes share this authenticated shell. Next syncs usePathname with native
+  // history, including Back and Forward, without replacing the bot list.
+  function navigate(path: string) {
+    setSidebar(false);
+    if (pathname !== path) window.history.pushState(null, "", path);
+  }
+
+  function shellLink(href: string): LinkProps {
+    return {
+      href,
+      prefetch: false,
+      onNavigate(event) {
+        event.preventDefault();
+        navigate(href);
+      },
+    };
+  }
+
   useEffect(() => {
     let live = true;
     void api.json<Bot[]>("/bots").then(
@@ -44,8 +63,7 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
     } else {
       const created = await api.json<Bot>("/bots", post({ name, instructions, avatar }));
       setBots((previous) => [...(previous ?? []), created]);
-      setSidebar(false);
-      router.push(`/bots/${encodeURIComponent(created.id)}`);
+      navigate(botPath(created.id));
     }
     setModal(null);
   }
@@ -54,12 +72,12 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
     {sidebar && <button aria-label="Close navigation" className="fixed inset-0 z-20 bg-black/20 md:hidden" onClick={() => setSidebar(false)} />}
     <nav aria-label="Bots" className={cn("flex w-64 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground", "fixed inset-y-0 left-0 z-30 md:static", !sidebar && "max-md:hidden")}>
       <div className="flex h-14 items-center justify-between px-4">
-        <Link href="/" className="flex items-center gap-2 text-sm font-semibold"><span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">b</span> Bindu</Link>
+        <Link {...shellLink("/")} className="flex items-center gap-2 text-sm font-semibold"><span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">b</span> Bindu</Link>
         <Button aria-label="New bot" variant="ghost" size="icon-sm" onClick={() => setModal("new")}><Plus /></Button>
       </div>
       <div className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bots</div>
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2">
-        {bots?.map((bot) => <Link key={bot.id} href={`/bots/${encodeURIComponent(bot.id)}`} onClick={() => setSidebar(false)} aria-current={bot.id === active?.id ? "page" : undefined} className={cn("flex min-w-0 items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-sidebar-accent", bot.id === active?.id && "bg-sidebar-accent")}>
+        {bots?.map((bot) => <Link key={bot.id} {...shellLink(botPath(bot.id))} aria-current={bot.id === active?.id ? "page" : undefined} className={cn("flex min-w-0 items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-sidebar-accent", bot.id === active?.id && "bg-sidebar-accent")}>
           <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={48} /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{bot.name}</span><span className="block truncate text-xs text-muted-foreground">{previews[bot.id] || "Your assistant"}</span></span>
         </Link>)}
         {bots?.length === 0 && <p className="p-3 text-sm text-muted-foreground">No chats yet</p>}
@@ -86,13 +104,13 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
         {active ? <Chat key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"} showDetails={schedules} onCloseDetails={() => setSchedules(false)} onPreview={(preview) => setPreviews((previous) => ({ ...previous, [active.id]: preview }))} /> :
           <main className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center">
             <BotAvatar avatar={defaultAvatar} size={100} />
-            {bots === undefined ? <p className="text-sm text-muted-foreground">{error ? "Could not open Bindu." : "Loading your bots…"}</p> : initialBotId ? <><h2 className="font-semibold">Bot not found</h2><Link href="/" className="text-sm underline">Return to your bots</Link></> :
+            {bots === undefined ? <p className="text-sm text-muted-foreground">{error ? "Could not open Bindu." : "Loading your bots…"}</p> : pathname !== "/" ? <><h2 className="font-semibold">Bot not found</h2><Link {...shellLink("/")} className="text-sm underline">Return to your bots</Link></> :
               <div><h2 className="text-xl font-semibold">Create your first bot</h2><p className="mt-2 max-w-sm text-sm text-muted-foreground">Start a conversation, set a recurring task, or ask for help. Your bot keeps working when you leave.</p></div>
             }
           </main>}
       </div>
     </section>
-    {modal && <BotForm key={modal} existing={modal === "edit" ? active : undefined} onSave={save} onClose={() => setModal(null)} />}
+    {modal && <BotForm key={modal === "edit" ? active?.id : modal} existing={modal === "edit" ? active : undefined} onSave={save} onClose={() => setModal(null)} />}
   </div>;
 }
 
