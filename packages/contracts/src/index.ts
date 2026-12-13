@@ -39,12 +39,11 @@ export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "error"; message: string }
 );
 
-/** Owner-only snapshot. Daily buckets are consecutive 24-hour periods, oldest first. */
-export type TokenUsage = {
-  limit: number | null;
-  input: number;
-  output: number;
+/** Rounded shares of the weekly allowance. Exact metering stays on the server. */
+export type PlanPercent = number | "<0.1";
+export type PlanUsage = { percent: null } | {
+  percent: PlanPercent;
   nextRecovery: number | null;
-  days: { end: number; input: number; output: number }[];
-  bots: { id: string; name: string; tokens: number }[];
+  days: { end: number; percent: PlanPercent }[];
+  bots: { id: string; name: string; percent: PlanPercent }[];
 };

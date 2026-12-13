@@ -1,10 +1,10 @@
 /** Rolling account allowance, shared by interactive and scheduled model calls. */
-import type { TokenUsage } from "@bindu/contracts";
+import type { PlanUsage, PlanPercent } from "@bindu/contracts";
 import type { OwnerState } from "./state.js";
 
 const day = 86_400_000;
 const week = 7 * day;
-export const limitMessage = "Your seven-day token limit has been reached. Open Profile → Usage to see when tokens become available.";
+export const limitMessage = "You’ve used your weekly allowance. Open Profile → Usage to see when more becomes available.";
 
 export function weeklyLimit(value = process.env.BINDU_WEEKLY_TOKEN_LIMIT ?? "4000000") {
   if (value === "unlimited") return null;
@@ -38,7 +38,7 @@ export function usageMeter(state: OwnerState, botId: string, limit = weeklyLimit
   };
 }
 
-export function usageSnapshot(state: OwnerState, now = Date.now(), limit = weeklyLimit()): TokenUsage {
+export function usageSnapshot(state: OwnerState, now = Date.now(), limit = weeklyLimit()) {
   const days = Array.from({length: 7}, (_, i) => ({ end: now - (6 - i) * day, input: 0, output: 0 }));
   const totals = new Map<string, number>();
   const entries = recent(state, now);
@@ -65,4 +65,20 @@ export function usageSnapshot(state: OwnerState, now = Date.now(), limit = weekl
     .map(({id, name}) => ({id, name, tokens: totals.get(id)!}))
     .sort((a, b) => b.tokens - a.tokens);
   return { limit, input, output, days, bots, nextRecovery };
+}
+
+/** Explicitly select public fields so raw counts never reach the browser. */
+export function planUsage(snapshot: ReturnType<typeof usageSnapshot>): PlanUsage {
+  const {limit, input, output, nextRecovery, days, bots} = snapshot;
+  if (limit === null) return {percent: null};
+  const share = (count: number): PlanPercent => {
+    const tenths = Math.floor(count * 1000 / limit);
+    return count && !tenths ? "<0.1" : Math.min(100, tenths / 10);
+  };
+  return {
+    percent: share(input + output),
+    nextRecovery,
+    days: days.map(day => ({end: day.end, percent: share(day.input + day.output)})),
+    bots: bots.map(({id, name, tokens}) => ({id, name, percent: share(tokens)})),
+  };
 }

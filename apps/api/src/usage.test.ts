@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { newOwnerState } from "./state.js";
-import { limitMessage, usageMeter, usageSnapshot, weeklyLimit } from "./usage.js";
+import { planUsage, limitMessage, usageMeter, usageSnapshot, weeklyLimit } from "./usage.js";
 
 const day = 86_400_000;
 afterEach(() => { vi.useRealTimers(); });
@@ -45,4 +45,21 @@ test("invalid plan configuration never silently disables enforcement", () => {
   expect(weeklyLimit("unlimited")).toBeNull();
   expect(weeklyLimit("123")).toBe(123);
   for (const value of ["", "0", "-5", "1.5", "none"]) expect(() => weeklyLimit(value)).toThrow();
+});
+
+test("public usage only exposes rounded plan percentages and recovery timing", () => {
+  const state = newOwnerState();
+  state.usage.push({at:day, botId:"a", input:12123, output:234});
+  const snapshot = usageSnapshot(state, day, 100000);
+  snapshot.bots.push({id:"a", name:"Writer", tokens:12357});
+  const view = planUsage(snapshot);
+  expect(view).toEqual({
+    percent:12.3, nextRecovery:8 * day,
+    days:snapshot.days.map(({end}, i) => ({end, percent:i === 6 ? 12.3 : 0})),
+    bots:[{id:"a", name:"Writer", percent:12.3}],
+  });
+  expect(planUsage({...snapshot, limit:null})).toEqual({percent:null});
+  expect(planUsage({...snapshot, limit:100000000}).percent).toBe("<0.1");
+  expect(planUsage({...snapshot, limit:12358}).percent).toBe(99.9);
+  expect(planUsage({...snapshot, limit:100}).percent).toBe(100);
 });

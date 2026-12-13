@@ -7,6 +7,7 @@ import type { registry } from "./actor.js";
 import type { BrowserSession, Artifact } from "@bindu/contracts";
 import { parseAvatar } from "@bindu/contracts/avatar";
 import { verifyOwner } from "./auth.js";
+import { planUsage } from "./usage.js";
 import { terminal } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 
@@ -108,7 +109,7 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
       const path = url.pathname.split("/").slice(3);
       const [resource, botId, sub, id, action, approvalId] = path;
       const method = request.method;
-      if (resource === "usage" && path.length === 1 && method === "GET") return json(await owner.usage());
+      if (resource === "usage" && path.length === 1 && method === "GET") return json(planUsage(await owner.usage()));
       const respond = (result: unknown, status = 200) => result == null ? notFound() : json(result, status);
       if (resource === "bots") {
         if (path.length === 1) {

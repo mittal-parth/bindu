@@ -32,7 +32,7 @@ pnpm dev:fixture
 - Open [localhost:3000](http://localhost:3000) and pick a test account. This mode uses demo data and needs no API keys.
 - For live development sign-in, export the Supabase settings from [.env.example](.env.example), use a pre-created email/password account, and run `pnpm dev`.
 - To use the live model, set `BINDU_MODEL_PROVIDER=sarvam` and export `SARVAM_API_KEY`. See the [runtime notes](docs/runtime-gate.md) and [provider setup](packages/providers/README.md).
-- Set `BINDU_WEEKLY_TOKEN_LIMIT` on the API to a positive integer (default 4,000,000) or `unlimited`. Each account has its own rolling seven-day allowance. Profile → Usage shows provider-reported input (including cached context) and output across bots. Tracking starts with new calls. Calls already underway can exceed the allowance, and interrupted calls without a usage report cannot be counted.
+- Set `BINDU_WEEKLY_TOKEN_LIMIT` on the API to a positive integer (default 4,000,000) or `unlimited`. Each account has its own rolling seven-day allowance. Profile → Usage shows rounded percentages of the weekly allowance. Provider-reported input (including cached context) and output stay server-side. Tracking starts with new calls. Calls already underway can exceed the allowance, and interrupted calls without a usage report cannot be counted.
 - To check usage against Sarvam, export `SARVAM_API_KEY` and run `BINDU_USAGE_SMOKE=1 pnpm --filter @bindu/api exec vitest run src/runtime.test.ts -t "live usage"`. This uses temporary fixture accounts and makes a paid model call.
 - Export the server-side `TAVILY_API_KEY` to enable [public web search](docs/web-search-options.md) for Sarvam bots.
 

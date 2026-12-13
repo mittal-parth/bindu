@@ -627,26 +627,30 @@ test("profile opens rolling usage on desktop and mobile", async ({page}) => {
   await signIn(page);
   await page.getByRole("button", {name:"Profile"}).click();
   await page.getByRole("menuitem", {name:"Usage"}).click();
-  await expect(page.getByText("No model usage in the last 7 days.")).toBeVisible();
+  await expect(page.getByText("No usage in the last 7 days.")).toBeVisible();
   await page.keyboard.press("Escape");
   const now = Date.now();
   await page.route("**/api/bindu/usage", route => route.fulfill({json:{
-    input:840000, output:160000, limit:4000000, nextRecovery:now + 3600000,
-    days:[8, 10, 24, 6, 30, 18, 4].map((weight, i) => ({end:now-(6-i)*86400000, input:8400*weight, output:1600*weight})),
-    bots:[{id:"one", name:"Research", tokens:720000}, {id:"two", name:"Writer", tokens:280000}],
+    percent:25, nextRecovery:now + 3600000,
+    days:[8, 10, 24, 6, 30, 18, 4].map((weight, i) => ({end:now-(6-i)*86400000, percent:weight/4})),
+    bots:[{id:"one", name:"Research", percent:18}, {id:"two", name:"Writer", percent:7}],
   }}));
   for (const width of [1280, 390]) {
     await page.setViewportSize({width, height:800});
     await page.getByRole("button", {name:"Profile"}).click();
     await page.getByRole("menuitem", {name:"Usage"}).click();
     const dialog = page.getByRole("dialog", {name:"Usage"});
-    await expect(dialog.getByText("25% used")).toBeVisible();
-    await expect(dialog.getByText(/More tokens in 1h/)).toBeVisible();
-    await expect(dialog.getByText("Research")).toBeVisible();
-    await expect(dialog.getByText("Input 840,000")).toBeVisible();
+    const progress = dialog.getByRole("progressbar", {name:"Weekly usage"});
+    await expect(progress).toHaveAttribute("aria-valuenow", "25");
+    await expect(progress).toHaveAttribute("aria-valuemax", "100");
+    await expect(dialog.getByText(/More usage available in 1h/)).toBeVisible();
+    await expect(dialog.getByText("7.5%", {exact:true})).toBeVisible();
+    expect(await dialog.ariaSnapshot()).not.toMatch(/tokens|4,000,000/i);
     await capture(dialog, "usage-" + width + ".png");
-    await dialog.getByRole("button", {name:/300,000 tokens/}).click();
-    await expect(dialog.getByText("Input 252,000")).toBeVisible();
+    await dialog.getByRole("button", {name:"By bot"}).click();
+    await expect(dialog.getByText("Research")).toBeVisible();
+    await expect(dialog.getByText("18%", {exact:true})).toBeVisible();
+    await dialog.getByRole("button", {name:"By day"}).click();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   }

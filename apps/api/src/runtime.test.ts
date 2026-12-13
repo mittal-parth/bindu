@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createClient } from "rivetkit/client";
 import { registry } from "./actor.js";
 import { createHandler } from "./http.js";
-import type { Bot, Run, RunEvent, Schedule, TokenUsage } from "@bindu/contracts";
+import type { Bot, Run, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
 
 let client: ReturnType<typeof createClient<typeof registry>>;
 let handler: ReturnType<typeof createHandler>;
@@ -218,7 +218,7 @@ test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("Flash reads an image after r
 
 test("usage requires authentication and starts empty on fixture accounts", async () => {
   expect((await request("usage", "GET", undefined, "invalid")).status).toBe(401);
-  expect(await parsed(await request("usage", "GET", undefined, "fixture-bob"))).toMatchObject({input:0, output:0, bots:[], nextRecovery:null});
+  expect(await parsed(await request("usage", "GET", undefined, "fixture-bob"))).toMatchObject({percent:0, bots:[], nextRecovery:null});
 });
 
 test.runIf(process.env.BINDU_USAGE_SMOKE === "1")("live usage is isolated and blocks another bot at the limit", async () => {
@@ -233,15 +233,18 @@ test.runIf(process.env.BINDU_USAGE_SMOKE === "1")("live usage is isolated and bl
     return events(await bob(`${path}/${run.id}/events`));
   }
   try {
-    const alice = await parsed<TokenUsage>(await request("usage"));
+    const alice = await parsed<PlanUsage>(await request("usage"));
     expect((await turn("First")).at(-1)).toMatchObject({status:"completed"});
-    const usage = await parsed<TokenUsage>(await bob("usage"));
-    expect(usage.input).toBeGreaterThan(0);
-    expect(usage.output).toBeGreaterThan(0);
-    expect(usage.bots).toMatchObject([{name:"First", tokens:usage.input + usage.output}]);
-    expect(await parsed(await request("usage"))).toMatchObject({input:alice.input, output:alice.output});
-    expect(await turn("Second")).toContainEqual(expect.objectContaining({type:"error", message:expect.stringContaining("token limit")}));
-    expect(await parsed(await bob("usage"))).toMatchObject({input:usage.input, output:usage.output});
+    const usage = await parsed<PlanUsage>(await bob("usage"));
+    expect(usage).toMatchObject({percent:100, bots:[{name:"First", percent:100}]});
+    expect(JSON.stringify(usage)).not.toMatch(/"(input|output|limit|tokens)":/);
+    const actor = client.owner.getOrCreate(["fixture-bob"]);
+    const raw = await actor.usage();
+    expect(raw.input).toBeGreaterThan(0);
+    expect(raw.output).toBeGreaterThan(0);
+    expect(await parsed(await request("usage"))).toMatchObject({percent:alice.percent});
+    expect(await turn("Second")).toContainEqual(expect.objectContaining({type:"error", message:expect.stringContaining("weekly allowance")}));
+    expect(await actor.usage()).toMatchObject({input:raw.input, output:raw.output});
   } finally {
     process.env.BINDU_MODEL_PROVIDER = "fixture";
     if (priorLimit === undefined) delete process.env.BINDU_WEEKLY_TOKEN_LIMIT;
