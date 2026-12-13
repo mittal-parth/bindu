@@ -47,8 +47,7 @@ export function BotAvatar({
   className?: string;
   state?: AvatarState;
   mood?: AvatarOptions["mood"];
-  /** Use a stronger body turn and shift on larger, interactive avatars. */
-  followPointer?: boolean | "expressive";
+  followPointer?: boolean;
   still?: boolean;
   lookAt?: { x: number; y: number } | null;
 }) {
@@ -190,8 +189,7 @@ function LiveAvatar({
   state,
   mood,
   lookAt,
-}: Omit<AvatarOptions, "followPointer"> & {
-  followPointer: boolean | "expressive";
+}: AvatarOptions & {
   size: number;
   className?: string;
   "data-shape": string;
@@ -210,7 +208,8 @@ function LiveAvatar({
     const avatar = mountAvatar(element, {
       definition,
       color,
-      followPointer: followPointer === true,
+      // The built-in listener tracks the entire window. Supply a local target instead.
+      followPointer: false,
       still,
       label,
       material,
@@ -220,8 +219,8 @@ function LiveAvatar({
     });
     mounted.current = avatar;
     const anchor = element.parentElement;
-    const stopTracking = followPointer === "expressive" && !still && anchor
-      ? trackExpressivePointer(anchor, element, avatar)
+    const stopTracking = followPointer && !still && anchor
+      ? trackPointer(anchor, avatar)
       : undefined;
     return () => {
       stopTracking?.();
@@ -249,59 +248,35 @@ function LiveAvatar({
       data-shape={dataShape}
       style={{ width: size, height: size }}
     >
-      <div ref={host} aria-hidden className="pointer-events-none size-full motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-out" />
+      <div ref={host} aria-hidden className="pointer-events-none size-full" />
     </div>
   );
 }
 
-/** Turn and shift the avatar toward nearby motion using its stationary box as the origin. */
-function trackExpressivePointer(anchor: HTMLElement, element: HTMLElement, avatar: MountedAvatar) {
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let frame = 0;
-  let pointer: PointerEvent | undefined;
-
-  function draw() {
-    frame = 0;
-    if (!pointer) return;
-    const box = anchor.getBoundingClientRect();
-    if (!box.width) return;
-    const reach = box.width * 0.55;
-    const x = Math.tanh((pointer.clientX - box.left - box.width / 2) / reach);
-    const y = Math.tanh((pointer.clientY - box.top - box.height / 2) / reach);
-    // Keep the picker's gaze range and make nearby movement easier to see.
-    const shift = box.width * 0.08;
-    avatar.update({ lookAt: { x, y } });
-    element.style.transform = `translate(${x * shift}px, ${y * shift}px)`;
-  }
-
+/** Turn in place. The renderer eases back to idle and limits reduced motion to eye movement. */
+function trackPointer(anchor: HTMLElement, avatar: MountedAvatar) {
   function move(event: PointerEvent) {
-    if (event.pointerType === "touch" || reducedMotion.matches) return;
-    pointer = event;
-    if (!frame) frame = window.requestAnimationFrame(draw);
+    if (event.pointerType === "touch") return;
+    const box = anchor.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const x = (event.clientX - box.left) / box.width - 0.5;
+    const y = (event.clientY - box.top) / box.height - 0.5;
+    // Use nearly the full turn at the edge, even for a small sidebar avatar.
+    avatar.update({ lookAt: { x: Math.tanh(x * 4), y: Math.tanh(y * 4) } });
   }
 
   function reset() {
-    window.cancelAnimationFrame(frame);
-    frame = 0;
-    pointer = undefined;
     avatar.update({ lookAt: null });
-    element.style.transform = "";
   }
 
-  function leave(event: PointerEvent) {
-    if (!event.relatedTarget) reset();
-  }
-
-  window.addEventListener("pointermove", move, { passive: true });
-  window.addEventListener("pointerout", leave);
+  anchor.addEventListener("pointermove", move);
+  anchor.addEventListener("pointerleave", reset);
+  anchor.addEventListener("pointercancel", reset);
   window.addEventListener("blur", reset);
-  reducedMotion.addEventListener("change", reset);
   return () => {
-    window.cancelAnimationFrame(frame);
-    element.style.transform = "";
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerout", leave);
+    anchor.removeEventListener("pointermove", move);
+    anchor.removeEventListener("pointerleave", reset);
+    anchor.removeEventListener("pointercancel", reset);
     window.removeEventListener("blur", reset);
-    reducedMotion.removeEventListener("change", reset);
   };
 }

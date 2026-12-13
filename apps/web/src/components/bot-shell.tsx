@@ -60,7 +60,7 @@ export function BotShell({ account, clientAuth, initialBotId }: { account: Accou
       <div className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bots</div>
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2">
         {bots?.map((bot) => <Link key={bot.id} href={`/bots/${encodeURIComponent(bot.id)}`} onClick={() => setSidebar(false)} aria-current={bot.id === active?.id ? "page" : undefined} className={cn("flex min-w-0 items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-sidebar-accent", bot.id === active?.id && "bg-sidebar-accent")}>
-          <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={48} followPointer="expressive" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{bot.name}</span><span className="block truncate text-xs text-muted-foreground">{previews[bot.id] || "Your assistant"}</span></span>
+          <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={48} /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{bot.name}</span><span className="block truncate text-xs text-muted-foreground">{previews[bot.id] || "Your assistant"}</span></span>
         </Link>)}
         {bots?.length === 0 && <p className="p-3 text-sm text-muted-foreground">No chats yet</p>}
       </div>
