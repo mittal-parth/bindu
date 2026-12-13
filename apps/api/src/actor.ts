@@ -1,15 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
-import { db } from "rivetkit/db";
+import { db, type RawAccess } from "rivetkit/db";
 import type { Approval, Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
 import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
 import { botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
-import { usageMeter, usageSnapshot, limitMessage } from "./usage.js";
-import { runPiTurn } from "./pi.js";
+import { usageMeter, usageSnapshot, limitMessage, settleUsage, type UsageBuffer } from "./usage.js";
+import { runPiTurn, recoverUsage } from "./pi.js";
 import { configuredGmailConnections, ProviderError } from "@bindu/providers";
 
 const configuredEngine = () => process.env.BINDU_MODEL_PROVIDER === "sarvam" ? "sarvam" : "fixture";
@@ -18,15 +18,40 @@ type ScheduleInput = z.infer<typeof scheduleInput>;
 const gmailError = (error: unknown) => error instanceof ProviderError ? error.message : "Gmail is unavailable.";
 const draftPending = "The draft is waiting for the user's approval in Bindu.";
 
+/** Bind the same accounting operations to the original turn and Rivet retry action. */
+function finishUsage(c: {
+  state: ReturnType<typeof newOwnerState>;
+  vars: { usageBuffer: UsageBuffer };
+  db: RawAccess;
+  saveState(options: {immediate:true}): Promise<void>;
+  schedule: { after(delay:number, action:"retryUsage", id:string, attempt:number): Promise<unknown> };
+  log: { error(event:{msg:string; runId:string; attempt:number}): void };
+}, runId: string, attempt: number, reconcile: boolean) {
+  return settleUsage({
+    state:c.state, buffer:c.vars.usageBuffer,
+    recover:(botId, base) => {
+      // A delayed repair must stop at the next turn, even if this bot has kept chatting.
+      const next = c.state.runs.find(run => run.botId === botId && c.state.baseByRun[run.id] > base);
+      return recoverUsage(c.db, botId, base, next && c.state.baseByRun[next.id]);
+    },
+    save:() => c.saveState({immediate:true}),
+    schedule:(delay, next) => c.schedule.after(delay, "retryUsage", runId, next),
+    report:(msg, count) => c.log.error({msg, runId, attempt:count}),
+  }, runId, attempt, reconcile);
+}
+
 export const owner = actor({
   state: newOwnerState(),
   db: db(),
-  vars: { activeBots: {} as Record<string,true>, decidingRuns: {} as Record<string,true> },
+  vars: { usageBuffer: {} as UsageBuffer, activeBots: {} as Record<string,true>, decidingRuns: {} as Record<string,true> },
   options: { actionTimeout: 180_000 },
   onWake: async (c) => {
     // Migrate fixture actors created prior to harness selection without changing
     // the model assigned to an existing conversation.
     c.state.usage ??= [];
+    // Preserve separate charges in development actors created before receipt IDs.
+    for (const receipt of c.state.usage) receipt.id ??= randomUUID();
+    c.state.usagePending ??= {};
     c.state.botEngines ??= {};
     c.state.baseByRun ??= {};
     for (const bot of c.state.bots) {
@@ -41,13 +66,21 @@ export const owner = actor({
       setStatus(c.state, run, status);
       c.log.info({msg:"Run recovered after Actor wake",runId:run.id,status});
     }
+    for (const [id, pending] of Object.entries(c.state.usagePending)) {
+      if (c.state.runs.some(run => run.id === id && run.status === "queued")) continue;
+      const delay = Math.max(100, (pending.retryAt ?? 0) - Date.now());
+      await c.schedule.after(delay, "retryUsage", id, pending.attempt).catch(() => {
+        c.log.error({msg:"UsageAccountingFailed", runId:id});
+      });
+    }
     await reconcileSchedules(c);
     if (c.state.runs.some((run) => run.status === "queued")) {
       await c.schedule.after(100, "pump");
     }
   },
   actions: {
-    usage: (c) => usageSnapshot(c.state),
+    usage: (c) => usageSnapshot(c.state, Date.now(), undefined, c.vars.usageBuffer),
+    retryUsage: (c, id: string, attempt: number) => finishUsage(c, id, attempt, true),
     bots: (c) => c.state.bots,
     createBot: (c, name: string, instructions: string, avatar?: BotAvatar) => {
       const bot: Bot = { id: randomUUID(), name, instructions, avatar: avatar ?? { ...defaultAvatar }, createdAt: new Date().toISOString() };
@@ -151,6 +184,7 @@ export const owner = actor({
       const run = c.state.runs.find((candidate) => candidate.status === "queued" && !c.vars.activeBots[candidate.botId] &&
         !c.state.runs.some((other) => other.botId === candidate.botId && ["running", "waiting"].includes(other.status)));
       if (!run) return;
+      let meter: ReturnType<typeof usageMeter> | undefined;
       c.vars.activeBots[run.botId]=true;
       setStatus(c.state, run, "running");
       try {
@@ -171,7 +205,17 @@ export const owner = actor({
           const gmail = configuredGmailConnections();
           const ownerId = c.key[0];
           const findDraft = () => c.state.approvals.find(item => item.runId === run.id && c.state.gmailApprovalIds?.[item.id]);
-          const meter = usageMeter(c.state, bot.id);
+          meter = usageMeter(c.state, c.vars.usageBuffer, run.id, bot.id);
+          if (c.state.baseByRun[run.id] !== undefined) {
+            // Restore already billed tool rounds before a resumed turn requests another call.
+            try {
+              c.vars.usageBuffer[run.id] = await recoverUsage(c.db, bot.id, c.state.baseByRun[run.id]);
+            } catch {
+              meter.reconcile = true;
+              c.log.warn({msg:"UsageAccountingRetry", runId:run.id});
+            }
+            c.state.usagePending[run.id] ??= {botId:bot.id, base:c.state.baseByRun[run.id], attempt:0};
+          }
           // Keep rejected prompts out of Pi history. Recovery may only need to replay a saved answer.
           if (c.state.baseByRun[run.id] === undefined && !meter.available()) {
             emit(c.state, run.id, {type:"error", message:limitMessage});
@@ -185,6 +229,7 @@ export const owner = actor({
             emitted:c.state.events.filter(event=>event.runId===run.id&&event.type==="text").map(event=>event.type==="text"?event.text:"").join(""),
             storeBase:async base=>{
               c.state.baseByRun[run.id]=base;
+              c.state.usagePending[run.id] = {botId:bot.id, base, attempt:0};
               await c.saveState({immediate:true});
             },
             append:async text=>{
@@ -263,6 +308,8 @@ export const owner = actor({
         delete c.vars.activeBots[run.botId];
         if (terminal(run.status)) c.log.info({msg:"Run ended",runId:run.id,status:run.status});
         await c.saveState({ immediate: true });
+        // The user-visible result is already durable. Never fail or replay it for an accounting write.
+        if (meter) await finishUsage(c, run.id, 0, meter.reconcile);
         if (c.state.runs.some((item) => item.status === "queued")) await c.schedule.after(10, "pump");
       }
     },

@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Approval, Bot, BotScreen, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
 
+export type UsageReceipt = { id: string; at: number; botId: string; input: number; output: number };
+
 /** One owner's durable state. Actor keys are derived from verified identities. */
 export type OwnerState = {
-  usage: { at: number; botId: string; input: number; output: number }[];
+  usage: UsageReceipt[];
+  /** Pi history after this base can restore an interrupted accounting write. */
+  usagePending: Record<string, { botId: string; base: number; attempt: number; retryAt?: number }>;
   bots: Bot[];
   runs: Run[];
   events: RunEvent[];
@@ -19,7 +23,7 @@ export type OwnerState = {
 };
 
 export const newOwnerState = (): OwnerState => ({
-  usage: [], bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1, botEngines: {}, baseByRun: {},
+  usage: [], usagePending: {}, bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1, botEngines: {}, baseByRun: {},
 });
 
 export const terminal = (status: RunStatus) =>

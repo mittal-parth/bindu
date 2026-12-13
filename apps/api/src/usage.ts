@@ -1,6 +1,6 @@
 /** Rolling account allowance, shared by interactive and scheduled model calls. */
 import type { PlanUsage, PlanPercent } from "@bindu/contracts";
-import type { OwnerState } from "./state.js";
+import type { OwnerState, UsageReceipt } from "./state.js";
 
 const day = 86_400_000;
 const week = 7 * day;
@@ -13,35 +13,84 @@ export function weeklyLimit(value = process.env.BINDU_WEEKLY_TOKEN_LIMIT ?? "400
   return limit;
 }
 
-function recent(state: OwnerState, now: number) {
-  return state.usage.filter(entry => entry.at > now - week);
+export type UsageBuffer = Record<string, UsageReceipt[]>;
+
+/** Include unsettled calls in admission checks, even while a save is being retried. */
+function recent(state: OwnerState, now: number, buffer: UsageBuffer = {}) {
+  const unique = new Map<string, UsageReceipt>();
+  for (const entry of [...state.usage, ...Object.values(buffer).flat()]) {
+    if (entry.at > now - week) unique.set(entry.id, entry);
+  }
+  return [...unique.values()].sort((a, b) => a.at - b.at);
 }
 
 /** Check before each provider request, including continuations after tool calls. */
-export function usageMeter(state: OwnerState, botId: string, limit = weeklyLimit()) {
+export function usageMeter(state: OwnerState, buffer: UsageBuffer, runId: string, botId: string, limit = weeklyLimit()) {
   return {
     available() {
-      return limit === null || recent(state, Date.now()).reduce((sum, e) => sum + e.input + e.output, 0) < limit;
+      return limit === null || recent(state, Date.now(), buffer).reduce((sum, e) => sum + e.input + e.output, 0) < limit;
     },
     blocked: false,
+    reconcile: false,
     check() {
       if (!this.available()) {
         this.blocked = true;
         throw new Error(limitMessage);
       }
     },
-    record(input: number, output: number) {
-      if (!input && !output) return;
-      const at = Date.now();
-      state.usage = [...recent(state, at), { at, botId, input, output }];
+    record(receipt: Omit<UsageReceipt, "botId">) {
+      (buffer[runId] ??= []).push({...receipt, botId});
     },
   };
 }
 
-export function usageSnapshot(state: OwnerState, now = Date.now(), limit = weeklyLimit()) {
+type Settlement = {
+  state: OwnerState;
+  buffer: UsageBuffer;
+  recover(botId: string, base: number): Promise<UsageReceipt[]>;
+  save(): Promise<void>;
+  schedule(delay: number, attempt: number): Promise<unknown>;
+  report(event: string, attempt: number): void;
+};
+
+/** Only retry accounting. A saved marker survives a crash until the ledger and its removal commit together. */
+export async function settleUsage(job: Settlement, runId: string, attempt: number, reconcile: boolean) {
+  const {state, buffer} = job;
+  const pending = state.usagePending[runId];
+  if (!pending || pending.attempt !== attempt) return;
+  const marker = {...pending};
+  let saving = false;
+  try {
+    if (reconcile) {
+      const recovered = await job.recover(marker.botId, marker.base);
+      // A wake-up and a scheduled retry can arrive together.
+      if (state.usagePending[runId]?.attempt !== attempt) return;
+      const combined = [...(buffer[runId] ?? []), ...recovered];
+      buffer[runId] = [...new Map(combined.map(entry => [entry.id, entry])).values()];
+    }
+    state.usage = recent(state, Date.now(), {[runId]:buffer[runId] ?? []});
+    delete state.usagePending[runId];
+    saving = true;
+    await job.save();
+    delete buffer[runId];
+  } catch {
+    if (!saving && state.usagePending[runId]?.attempt !== attempt) return;
+    const next = attempt + 1;
+    const delay = Math.min(60_000, 1000 * 2 ** attempt);
+    state.usagePending[runId] = {...marker, attempt:next, retryAt:Date.now() + delay};
+    job.report(next >= 3 ? "UsageAccountingFailed" : "UsageAccountingRetry", next);
+    try {
+      await job.schedule(delay, next);
+    } catch {
+      job.report("UsageAccountingFailed", next);
+    }
+  }
+}
+
+export function usageSnapshot(state: OwnerState, now = Date.now(), limit = weeklyLimit(), buffer: UsageBuffer = {}) {
   const days = Array.from({length: 7}, (_, i) => ({ end: now - (6 - i) * day, input: 0, output: 0 }));
   const totals = new Map<string, number>();
-  const entries = recent(state, now);
+  const entries = recent(state, now, buffer);
   let input = 0, output = 0;
   for (const entry of entries) {
     const bucket = days[6 - Math.max(0, Math.floor((now - entry.at) / day))];

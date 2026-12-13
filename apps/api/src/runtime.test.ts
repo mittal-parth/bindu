@@ -3,8 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { createClient } from "rivetkit/client";
+import * as metering from "./usage.js";
+import * as pi from "./pi.js";
 import { registry } from "./actor.js";
 import { createHandler } from "./http.js";
 import type { Bot, Run, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
@@ -232,14 +234,28 @@ test.runIf(process.env.BINDU_USAGE_SMOKE === "1")("live usage is isolated and bl
     const run = await parsed<Run>(await bob(path, "POST", {prompt:"Say hello in one word."}));
     return events(await bob(`${path}/${run.id}/events`));
   }
+  // Fail observation and the first repair read. The answer must still arrive once.
+  const createMeter = metering.usageMeter;
+  const observe = vi.fn((_receipt: {id:string}) => { throw new Error("simulated receipt failure"); });
+  const meterSpy = vi.spyOn(metering, "usageMeter").mockImplementationOnce((...args) => ({
+    ...createMeter(...args), record:observe,
+  }));
+  const repair = vi.spyOn(pi, "recoverUsage").mockRejectedValueOnce(new Error("simulated read failure"));
   try {
     const alice = await parsed<PlanUsage>(await request("usage"));
-    expect((await turn("First")).at(-1)).toMatchObject({status:"completed"});
+    const first = await turn("First");
+    expect(first.at(-1)).toMatchObject({status:"completed"});
+    expect(first.some(event => event.type === "text" && event.text.trim())).toBe(true);
+    await expect.poll(async () => (await parsed<PlanUsage>(await bob("usage"))).percent, {timeout:10_000}).toBe(100);
+    expect(observe).toHaveBeenCalledTimes(1);
+    expect(repair).toHaveBeenCalledTimes(2);
     const usage = await parsed<PlanUsage>(await bob("usage"));
     expect(usage).toMatchObject({percent:100, bots:[{name:"First", percent:100}]});
     expect(JSON.stringify(usage)).not.toMatch(/"(input|output|limit|tokens)":/);
     const actor = client.owner.getOrCreate(["fixture-bob"]);
     const raw = await actor.usage();
+    const [restored] = await repair.mock.results[1].value;
+    expect(restored.id).toBe(observe.mock.calls[0][0].id);
     expect(raw.input).toBeGreaterThan(0);
     expect(raw.output).toBeGreaterThan(0);
     expect(await parsed(await request("usage"))).toMatchObject({percent:alice.percent});
@@ -247,6 +263,8 @@ test.runIf(process.env.BINDU_USAGE_SMOKE === "1")("live usage is isolated and bl
     expect(await actor.usage()).toMatchObject({input:raw.input, output:raw.output});
   } finally {
     process.env.BINDU_MODEL_PROVIDER = "fixture";
+    meterSpy.mockRestore();
+    repair.mockRestore();
     if (priorLimit === undefined) delete process.env.BINDU_WEEKLY_TOKEN_LIMIT;
     else process.env.BINDU_WEEKLY_TOKEN_LIMIT = priorLimit;
   }

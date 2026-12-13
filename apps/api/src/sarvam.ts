@@ -1,7 +1,39 @@
+import { randomUUID } from "node:crypto";
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { UsageReceipt } from "./state.js";
 import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 
-export type Meter = { check(): void; record(input: number, output: number): void };
+export type Meter = {
+  check(): void;
+  reconcile: boolean;
+  record(receipt: Omit<UsageReceipt, "botId">): void;
+};
+
+type MeteredMessage = AssistantMessage & { binduUsage?: {id: string; at: number} };
+
+/** A local ID distinguishes retries even when the provider omits or reuses response IDs. */
+export function receiptFor(message: MeteredMessage, fallback: {id:string; at:number}) {
+  if (!message.usage) return;
+  const {input, cacheRead = 0, cacheWrite = 0, output} = message.usage;
+  const totalInput = input + cacheRead + cacheWrite;
+  if (![totalInput, output].every(n => Number.isSafeInteger(n) && n >= 0) || !(totalInput + output)) return;
+  return {...(message.binduUsage ?? fallback), input:totalInput, output};
+}
+
+/** Observe without changing the provider result or rejecting the chat on an accounting error. */
+export async function observeUsage(result: Promise<MeteredMessage>, meter: Meter) {
+  try {
+    const message = await result;
+    const stamp = {id:randomUUID(), at:Date.now()};
+    message.binduUsage = stamp;
+    const receipt = receiptFor(message, stamp);
+    if (receipt) meter.record(receipt);
+    else if (!["aborted", "error"].includes(message.stopReason)) meter.reconcile = true;
+  } catch {
+    meter.reconcile = true;
+  }
+}
 
 export const flash = {provider:"sarvam", modelId:"glm5.3-flash"};
 
@@ -38,9 +70,7 @@ export function sarvamModels(onProviderEvent?: () => void, meter?: Meter) {
         },
       });
       // Observe the terminal response once, independent of Pi replay or UI subscriptions.
-      if (meter) void stream.result().then(({usage}) => {
-        meter.record(usage.input + usage.cacheRead + usage.cacheWrite, usage.output);
-      });
+      if (meter) void observeUsage(stream.result(), meter);
       return stream;
     };
   }
