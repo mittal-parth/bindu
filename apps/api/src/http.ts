@@ -106,7 +106,7 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
       if (!ownerId) return json({error:"Authentication required"}, 401);
       const owner = client.owner.getOrCreate([ownerId]);
       const path = url.pathname.split("/").slice(3);
-      const [resource, botId, sub, id, action, approvalId] = path;
+      const [resource, botId, sub, id, action, itemId] = path;
       const method = request.method;
       const respond = (result: unknown, status = 200) => result == null ? notFound() : json(result, status);
       if (resource === "bots") {
@@ -154,9 +154,16 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
               return await providerResponse(owner, provider, ownerId, request, {runId:id});
             }
           }
+          if (path.length === 6 && action === "questions" && method === "POST") {
+            const input = await body(request, z.object({
+              choices: z.array(z.string().min(1).max(160)).max(6),
+              custom: z.string().trim().min(1).max(2000).optional(),
+            }).strict());
+            return respond(await owner.answer(botId, id, itemId, input));
+          }
           if (path.length === 6 && action === "approvals" && method === "POST") {
             const input = await body(request, z.object({approved:z.boolean()}).strict());
-            return respond(await owner.decide(botId, id, approvalId, input.approved));
+            return respond(await owner.decide(botId, id, itemId, input.approved));
           }
         }
         if (sub === "schedules") {

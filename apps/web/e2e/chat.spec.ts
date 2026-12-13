@@ -621,3 +621,51 @@ test("attach, paste, drop and reopen private chat images", async ({page}) => {
   await page.getByLabel("Open image 1").click();
   await expect(page.getByRole("dialog").getByRole("img",{name:"Attached image"})).toBeVisible();
 });
+
+test("answer a pending question after reload and keep the response in the same turn", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, "Questions");
+  await send(page, "/ask Would you like a shorter summary?");
+  const card = page.getByRole("form", { name: "Answer question" });
+  await expect(card).toBeVisible();
+  await page.reload();
+  await expect(card.getByText("Would you like a shorter summary?")).toBeVisible();
+  await capture(card, "question.png");
+  const draft = page.getByRole("textbox", { name:"Message" });
+  await draft.fill("Unsent draft");
+  const yes = card.getByRole("button", { name:"Yes", exact:true });
+  await yes.focus();
+  await yes.press("ArrowDown");
+  await expect(card.getByRole("button", { name:"No", exact:true })).toBeFocused();
+  await page.keyboard.press("2");
+  await expect(page.getByTestId("assistant-reply")).toHaveText("You chose No");
+  await expect(draft).toHaveValue("Unsent draft");
+  await page.reload();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("You chose No");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole("article").getByText("No", { exact:true })).toBeVisible();
+});
+
+test("multiple choices and typed answers work on a narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await createBot(page, "Choices");
+  const card = page.getByRole("form", { name:"Answer question" });
+  await send(page, "/ask many What should the daily briefing include?");
+  const submit = card.getByRole("button", { name:"Submit answer" });
+  await expect(submit).toBeDisabled();
+  for (const name of ["Email","Calendar"]) {
+    const choice = card.getByRole("button", { name });
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-pressed", "true");
+  }
+  await card.getByLabel("Custom answer").fill("Weather");
+  await capture(card, "question-multiple.png");
+  await submit.click();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("You chose Email, Calendar, Weather");
+  await send(page, "/ask Continue?");
+  await card.getByLabel("Custom answer").pressSequentially("Ask in 2 days");
+  await card.getByLabel("Custom answer").press("Enter");
+  await expect(page.getByTestId("assistant-reply").last()).toHaveText("You chose Ask in 2 days");
+});

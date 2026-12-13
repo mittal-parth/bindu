@@ -5,6 +5,8 @@ export type Bot = { id: string; name: string; instructions: string; createdAt: s
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
 export const chatImageLimits = { count: 10, bytes: 5 * 1024 * 1024, types: ["image/jpeg", "image/png", "image/webp"] };
 export type Run = { id: string; botId: string; prompt: string; imageIds?: string[]; status: RunStatus; createdAt: string };
+export type UserQuestion = { id: string; question: string; options: string[]; multiple: boolean };
+export type QuestionAnswer = { choices: string[]; custom?: string };
 export type Approval = {
   id: string;
   runId: string;
@@ -33,6 +35,8 @@ export type BotScreen = { session?: BrowserSession; artifacts: Artifact[] };
 export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "status"; status: RunStatus }
   | { type: "text"; text: string }
+  | { type: "question"; question: UserQuestion }
+  | { type: "answer"; questionId: string; answer: QuestionAnswer }
   | { type: "approval"; approval: Approval }
   | { type: "browser"; session: BrowserSession }
   | { type: "artifact"; artifact: Artifact }

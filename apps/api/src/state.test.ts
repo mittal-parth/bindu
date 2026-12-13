@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CronExpressionParser } from "cron-parser";
-import { botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus } from "./state.js";
+import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 import { verifyOwner } from "./auth.js";
 
@@ -80,4 +80,21 @@ describe("durable state", () => {
     expect(await verifyOwner(null, {})).toBeNull();
     await expect(verifyOwner("Bearer fixture-alice", {})).rejects.toThrow("not configured");
   });
+});
+
+test("a question accepts only its own distinct choices and cannot approve an action", () => {
+  const state = seed();
+  const run = enqueue(state, "bot-a", "Ask");
+  const question = { id:"one", question:"Which?", options:["A", "B"], multiple:true };
+  emit(state, run.id, { type:"question", question });
+  setStatus(state, run, "waiting");
+  const reply = (choices: string[]) => answerQuestion(state, "bot-a", run.id, "one", { choices });
+  expect(answerQuestion(state, "bot-b", run.id, "one", {choices:["A"]})).toBeNull();
+  expect(answerQuestion(state, "bot-a", run.id, "old", {choices:["A"]})).toBeNull();
+  expect(decideApproval(state, "bot-a", run.id, "one", true)).toBeNull();
+  expect(reply(["A","A"])).toBeNull();
+  expect(reply(["C"])).toBeNull();
+  expect(reply(["A","B"])).toMatchObject({status:"queued"});
+  setStatus(state, run, "waiting");
+  expect(reply(["A"])).toBeNull();
 });
