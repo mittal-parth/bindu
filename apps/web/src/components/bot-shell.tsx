@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link, { type LinkProps } from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarClock, Menu, Search, X, Plus, Settings2, LogOut } from "lucide-react";
+import { CalendarClock, Menu, Search, Plus, Settings2, LogOut } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot } from "@/lib/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
@@ -133,7 +133,6 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
             onClick={() => { setQuery(""); setSearchOpen(!searchOpen); }}>
             <Search className="size-5" />
           </Button>
-          {active && <Button aria-label="Close navigation" variant="ghost" className="size-11 md:hidden" onClick={() => showBots(false)}><X /></Button>}
           <Button aria-label="New bot" variant="outline" size="icon-lg" className="rounded-full max-md:size-11" onClick={() => setModal("new")}><Plus className="size-5" /></Button>
         </div>
       </div>

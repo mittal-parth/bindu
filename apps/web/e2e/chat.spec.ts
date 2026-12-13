@@ -502,7 +502,7 @@ test("desktop search shares the header with New bot and clears on Escape", async
   await search.press("Escape");
   await expect(toggle).toBeFocused();
   await expect(search).toBeHidden();
-  await expect(nav.getByRole("link", { name: /Desktop assistant/ })).toBeVisible();
+  await expect(nav.getByRole("link", { name: /Desktop assistant/ }).and(nav.locator('[aria-current="page"]'))).toBeVisible();
 });
 
 test.describe("mobile navigation", () => {
@@ -543,6 +543,7 @@ test.describe("mobile navigation", () => {
     const profile = nav.getByRole("button", { name: "Profile" });
     const add = nav.getByRole("button", { name: "New bot" });
     expect(await profile.boundingBox()).toMatchObject({ x: 12, y: 12 });
+    await expect(nav.getByRole("button", { name: "Close navigation" })).toHaveCount(0);
     expect(await add.boundingBox()).toMatchObject({ x: 334, y: 12 });
     const bottom = (await search.boundingBox())!;
     expect(bottom.y + bottom.height).toBeGreaterThan(820);
@@ -553,7 +554,7 @@ test.describe("mobile navigation", () => {
     await search.fill("missing-bot");
     await expect(nav.getByText("No matching bots")).toBeVisible();
     await search.fill("POCKET");
-    await nav.getByRole("link", { name: /Pocket assistant/ }).click();
+    await nav.getByRole("link", { name: /Pocket assistant/ }).and(nav.locator('[aria-current="page"]')).click();
     await expect(draft).toHaveValue("Unsent draft");
     await page.getByRole("button", { name: "Open navigation" }).click();
     await nav.getByRole("button", { name: "Connections" }).click();
