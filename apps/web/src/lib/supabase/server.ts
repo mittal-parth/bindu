@@ -36,7 +36,8 @@ export async function currentAccount(): Promise<{ account: Account; clientAuth: 
     const issuer = new URL("/auth/v1", config.url).toString();
     if (mode === "oauth" &&
       !productionSessionAllowed(data.claims.amr, supabaseOwnerId(issuer, data.claims.sub), process.env.BINDU_PASSWORD_TEST_ACCOUNT)) return null;
-    const account = { id: data.claims.sub, label: typeof data.claims.email === "string" ? data.claims.email : "My account" };
+    const name = data.claims.user_metadata?.full_name ?? data.claims.user_metadata?.name;
+    const account = { id: data.claims.sub, name: typeof name === "string" ? name : undefined, label: typeof data.claims.email === "string" ? data.claims.email : "My account" };
     return { account, clientAuth: { mode: "supabase", config } };
   } catch {
     return null;

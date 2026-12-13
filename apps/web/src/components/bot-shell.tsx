@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link, { type LinkProps } from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarClock, Menu, Search, Plus, Settings2, LogOut } from "lucide-react";
+import { CalendarClock, Menu, Search, Plus, Settings2, LogOut, ChartColumn } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot } from "@/lib/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
@@ -13,10 +13,11 @@ import { defaultAvatar, type BotAvatar as ChosenAvatar } from "@bindu/contracts/
 import { useSwipeable } from "react-swipeable";
 import { useWebHaptics } from "web-haptics/react";
 import { ConnectionPanel } from "./connection-panel";
+import { UsageDialog } from "./usage-dialog";
 import { Chat } from "./chat";
 import { ThemeToggle } from "./theme-toggle";
 import { Button } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
@@ -27,6 +28,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   const [bots, setBots] = useState<Bot[]>();
   const [error, setError] = useState<string>();
   const [modal, setModal] = useState<"new" | "edit" | null>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
   const [schedules, setSchedules] = useState(false);
   const pathname = usePathname();
   const [sidebar, setSidebar] = useState(pathname === "/");
@@ -96,6 +98,26 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   }
 
   const initial = account.label[0]?.toUpperCase();
+  const profile = (mobile: boolean) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button aria-label="Profile" variant="ghost" className={mobile ? "size-11 rounded-full bg-secondary p-0 md:hidden" : "hidden min-w-0 flex-1 justify-start px-1 md:flex"}>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full md:bg-muted">{initial}</span>
+          {!mobile && <span className="truncate text-xs">{account.label}</span>}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuLabel className="break-all">
+          {account.name && <div>{account.name}</div>}
+          <div className="text-muted-foreground">{account.label}</div>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="min-h-11" onSelect={() => setUsageOpen(true)}><ChartColumn /> Usage</DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="min-h-11" onSelect={() => void signOut()}><LogOut /> Sign out</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
   const search = (
     <label className="relative min-w-0 flex-1">
       <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -118,15 +140,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   return <div {...swipe} className="bot-shell flex h-dvh overflow-hidden max-md:touch-pan-y max-md:touch-pinch-zoom">
     <nav aria-label="Bots" className={cn("max-md:fixed max-md:inset-0 max-md:z-30 max-md:motion-safe:animate-[show-bots_180ms_ease-out] flex w-full shrink-0 flex-col bg-sidebar text-sidebar-foreground md:w-64 md:border-r", !sidebar && "max-md:hidden")}>
       <div className="flex shrink-0 items-center justify-between gap-2 p-3">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button aria-label="Profile" variant="secondary" size="icon-lg" className="size-11 rounded-full md:hidden">{initial}</Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-56">
-            <DropdownMenuLabel className="break-all">{account.label}</DropdownMenuLabel>
-            <DropdownMenuItem className="min-h-11" onSelect={() => void signOut()}><LogOut /> Sign out</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {profile(true)}
         <Link {...shellLink("/")} className="hidden items-center gap-2 text-sm font-semibold md:flex"><span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">b</span> Bindu</Link>
         <div className="flex gap-2">
           <Button ref={searchButton} aria-label="Search bots" aria-expanded={searchOpen} variant="outline" size="icon-lg" className="hidden rounded-full md:inline-flex"
@@ -147,10 +161,8 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
       </div>
       <div className="flex items-center gap-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:border-t">
         <div className="flex min-w-0 flex-1 md:hidden">{search}</div>
-        <span className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold md:flex">{initial}</span>
-        <span className="hidden min-w-0 flex-1 truncate text-xs md:block" title={account.label}>{account.label}</span>
+        {profile(false)}
         <ConnectionPanel api={api} fixture={clientAuth.mode === "fixture"} />
-        <form className="hidden md:block" action={signOut}><Button aria-label="Sign out" size="icon-sm" variant="ghost" type="submit"><LogOut /></Button></form>
       </div>
     </nav>
     <section className={cn("flex min-w-0 flex-1 flex-col", sidebar && "max-md:invisible")}>
@@ -175,6 +187,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           </main>}
       </div>
     </section>
+    {usageOpen && <UsageDialog api={api} onClose={() => setUsageOpen(false)} />}
     {modal && <BotForm key={modal === "edit" ? active?.id : modal} existing={modal === "edit" ? active : undefined} onSave={save} onClose={() => setModal(null)} />}
   </div>;
 }

@@ -207,7 +207,8 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await panel.getByRole("button", { name: "Read inbox" }).click();
   await expect(panel.getByText("Welcome to the demo inbox")).toBeVisible();
   await panel.getByRole("button", { name: "Close connections" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Profile" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
   await page.goto(address);
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
@@ -620,4 +621,33 @@ test("attach, paste, drop and reopen private chat images", async ({page}) => {
   await page.reload();
   await page.getByLabel("Open image 1").click();
   await expect(page.getByRole("dialog").getByRole("img",{name:"Attached image"})).toBeVisible();
+});
+
+test("profile opens rolling usage on desktop and mobile", async ({page}) => {
+  await signIn(page);
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Usage"}).click();
+  await expect(page.getByText("No model usage in the last 7 days.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const now = Date.now();
+  await page.route("**/api/bindu/usage", route => route.fulfill({json:{
+    input:840000, output:160000, limit:4000000, nextRecovery:now + 3600000,
+    days:[8, 10, 24, 6, 30, 18, 4].map((weight, i) => ({end:now-(6-i)*86400000, input:8400*weight, output:1600*weight})),
+    bots:[{id:"one", name:"Research", tokens:720000}, {id:"two", name:"Writer", tokens:280000}],
+  }}));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width, height:800});
+    await page.getByRole("button", {name:"Profile"}).click();
+    await page.getByRole("menuitem", {name:"Usage"}).click();
+    const dialog = page.getByRole("dialog", {name:"Usage"});
+    await expect(dialog.getByText("25% used")).toBeVisible();
+    await expect(dialog.getByText(/More tokens in 1h/)).toBeVisible();
+    await expect(dialog.getByText("Research")).toBeVisible();
+    await expect(dialog.getByText("Input 840,000")).toBeVisible();
+    await capture(dialog, "usage-" + width + ".png");
+    await dialog.getByRole("button", {name:/300,000 tokens/}).click();
+    await expect(dialog.getByText("Input 252,000")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
 });

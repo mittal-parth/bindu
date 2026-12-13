@@ -1,7 +1,7 @@
 /** The auth mode is server-selected. Fixture users exist only in explicit fixture mode. */
 export type AuthMode = "development" | "oauth" | "fixture";
 export type SupabaseConfig = { url: string; key: string };
-export type Account = { id: string; label: string };
+export type Account = { id: string; name?: string; label: string };
 export type ClientAuth = { mode: "fixture"; token: string } | { mode: "supabase"; config: SupabaseConfig };
 export const fixtureCookie = "bindu-fixture-user";
 export function authMode(): AuthMode {
