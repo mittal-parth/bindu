@@ -28,6 +28,52 @@ against persisted desired schedule state on wake.
 
 Existing Sarvam conversations switch to Flash on the next fresh turn.
 The previous model remains registered for recovery of in-flight requests.
+
+## Chat image flow
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant B as Browser
+    participant A as Bindu API
+    participant S as Private S3
+    participant P as Rivet + Pi
+    participant F as GLM 5.3 Flash
+
+    U->>B: Attach, paste or drop images
+    B->>B: Preview using temporary blob URLs
+    Note over U,B: Images stay local until Send
+    U->>B: Send
+    B->>A: Upload images and optional text
+    A->>A: Verify owner and bot, validate and resize images
+    A->>S: Store private JPEGs without metadata
+    A->>P: Queue run with text and image IDs
+    A-->>B: Return run ID
+    B->>A: Subscribe to run events
+    P->>S: Fetch images by ID
+    S-->>P: Return JPEGs
+    P->>P: Save text and inline images in the transcript
+    P->>F: Send conversation with inline images
+    F-->>P: Stream reply
+    P->>P: Save reply events
+    P-->>A: Return events as the API polls
+    A-->>B: Stream reply to chat
+
+    Note over U,P: Reopen chat later without calling Flash
+    U->>B: Open conversation
+    B->>A: Request chat history
+    A->>P: Read runs and saved reply events
+    P-->>A: Return messages and image IDs
+    A-->>B: Return history
+    B->>A: Request images by ID
+    A->>S: Fetch images for this owner and bot
+    S-->>A: Return JPEGs
+    A-->>B: Display images alongside saved replies
+```
+
+The browser holds each selected `File` in the tab and releases its preview
+URL when the attachment is removed. Reloading clears unsent attachments.
+
 Chat accepts up to ten still JPEG, PNG or WebP images per message, each up to
 5 MB and 50 megapixels. The API strips metadata and fits images to JPEGs
 up to 1800 pixels on the longest edge. It saves them under the private
