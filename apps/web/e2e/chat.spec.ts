@@ -482,6 +482,29 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   await expect(page.locator('[data-shape="rocket"][data-state="waiting"]')).toHaveCount(0);
 });
 
+test("desktop search shares the header with New bot and clears on Escape", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await signIn(page);
+  await createBot(page, "Desktop assistant");
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  const toggle = nav.getByRole("button", { name: "Search bots" });
+  const add = nav.getByRole("button", { name: "New bot" });
+  const search = nav.getByRole("searchbox");
+  await expect(search).toBeHidden();
+  const box = (await toggle.boundingBox())!;
+  expect(box.y).toBeLessThan(30);
+  expect(await add.boundingBox()).toMatchObject({ y: box.y, width: box.width, height: box.height });
+  await capture(nav, "desktop-bots.png");
+  await toggle.click();
+  await expect(search).toBeFocused();
+  await search.fill("missing-bot");
+  await expect(nav.getByText("No matching bots")).toBeVisible();
+  await search.press("Escape");
+  await expect(toggle).toBeFocused();
+  await expect(search).toBeHidden();
+  await expect(nav.getByRole("link", { name: /Desktop assistant/ })).toBeVisible();
+});
+
 test.describe("mobile navigation", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -517,6 +540,16 @@ test.describe("mobile navigation", () => {
     await expect(draft).toBeHidden();
     await capture(page, "mobile-bots.png");
     const search = nav.getByRole("searchbox");
+    const profile = nav.getByRole("button", { name: "Profile" });
+    const add = nav.getByRole("button", { name: "New bot" });
+    expect(await profile.boundingBox()).toMatchObject({ x: 12, y: 12 });
+    expect(await add.boundingBox()).toMatchObject({ x: 334, y: 12 });
+    const bottom = (await search.boundingBox())!;
+    expect(bottom.y + bottom.height).toBeGreaterThan(820);
+    expect((await nav.getByRole("button", { name: "Connections" }).boundingBox())?.y).toBe(bottom.y);
+    await profile.click();
+    await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await search.fill("missing-bot");
     await expect(nav.getByText("No matching bots")).toBeVisible();
     await search.fill("POCKET");

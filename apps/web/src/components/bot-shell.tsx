@@ -1,6 +1,6 @@
 "use client";
 /** Bot navigation, settings and one chat per bot, adapted from Companion's shell. */
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Link, { type LinkProps } from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarClock, Menu, Search, X, Plus, Settings2, LogOut } from "lucide-react";
@@ -16,6 +16,7 @@ import { ConnectionPanel } from "./connection-panel";
 import { Chat } from "./chat";
 import { ThemeToggle } from "./theme-toggle";
 import { Button } from "./ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
@@ -32,6 +33,8 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const active = pathname === "/" ? bots?.[0] : bots?.find((bot) => botPath(bot.id) === pathname);
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const { trigger } = useWebHaptics();
   const filtered = bots?.filter((bot) => bot.name.toLowerCase().includes(query.trim().toLowerCase()));
 
@@ -39,6 +42,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     void trigger("selection");
     setSidebar(open);
     setQuery("");
+    setSearchOpen(false);
     if (open) setSchedules(false);
   }
   const swipe = useSwipeable({
@@ -91,16 +95,49 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     setModal(null);
   }
 
+  const initial = account.label[0]?.toUpperCase();
+  const search = (
+    <label className="relative min-w-0 flex-1">
+      <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Input type="search" aria-label="Search bots" placeholder="Search bots" value={query}
+        autoFocus={searchOpen} className="h-11 rounded-full bg-background pl-9 md:h-10"
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setSearchOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          setQuery("");
+          setSearchOpen(false);
+          searchButton.current?.focus();
+        }}
+      />
+    </label>
+  );
+
   return <div {...swipe} className="bot-shell flex h-dvh overflow-hidden max-md:touch-pan-y max-md:touch-pinch-zoom">
     <nav aria-label="Bots" className={cn("max-md:fixed max-md:inset-0 max-md:z-30 max-md:motion-safe:animate-[show-bots_180ms_ease-out] flex w-full shrink-0 flex-col bg-sidebar text-sidebar-foreground md:w-64 md:border-r", !sidebar && "max-md:hidden")}>
-      <div className="flex h-14 shrink-0 items-center justify-between px-4">
-        <Link {...shellLink("/")} className="flex items-center gap-2 text-sm font-semibold"><span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">b</span> Bindu</Link>
-        <div className="flex gap-1">
-          <Button aria-label="New bot" variant="ghost" size="icon-lg" className="max-md:size-11" onClick={() => setModal("new")}><Plus /></Button>
+      <div className="flex shrink-0 items-center justify-between gap-2 p-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button aria-label="Profile" variant="secondary" size="icon-lg" className="size-11 rounded-full md:hidden">{initial}</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="w-56">
+            <DropdownMenuLabel className="break-all">{account.label}</DropdownMenuLabel>
+            <DropdownMenuItem className="min-h-11" onSelect={() => void signOut()}><LogOut /> Sign out</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Link {...shellLink("/")} className="hidden items-center gap-2 text-sm font-semibold md:flex"><span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">b</span> Bindu</Link>
+        <div className="flex gap-2">
+          <Button ref={searchButton} aria-label="Search bots" aria-expanded={searchOpen} variant="outline" size="icon-lg" className="hidden rounded-full md:inline-flex"
+            onClick={() => { setQuery(""); setSearchOpen(!searchOpen); }}>
+            <Search className="size-5" />
+          </Button>
           {active && <Button aria-label="Close navigation" variant="ghost" className="size-11 md:hidden" onClick={() => showBots(false)}><X /></Button>}
+          <Button aria-label="New bot" variant="outline" size="icon-lg" className="rounded-full max-md:size-11" onClick={() => setModal("new")}><Plus className="size-5" /></Button>
         </div>
       </div>
-      <div className="px-4 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Bots</div>
+      {searchOpen && <div className="hidden px-3 pb-2 md:flex">{search}</div>}
       <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2">
         {filtered?.map((bot) => <Link key={bot.id} {...shellLink(botPath(bot.id))} aria-current={bot.id === active?.id ? "page" : undefined} className={cn("flex min-w-0 shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-sidebar-accent", bot.id === active?.id && "bg-sidebar-accent")}>
           <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={48} /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{bot.name}</span><span className="block truncate text-xs text-muted-foreground">{previews[bot.id] || "Your assistant"}</span></span>
@@ -109,17 +146,12 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
         {bots && bots.length > 0 && !filtered?.length && <p role="status" className="p-3 text-sm text-muted-foreground">No matching bots</p>}
         {bots?.length === 0 && <p className="p-3 text-sm text-muted-foreground">No chats yet</p>}
       </div>
-      <div className="flex items-center gap-2 p-3">
-        <label className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" aria-label="Search bots" placeholder="Search bots" value={query} onChange={(event) => setQuery(event.target.value)} className="h-11 rounded-full bg-background pl-9 md:h-10" />
-        </label>
+      <div className="flex items-center gap-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:border-t">
+        <div className="flex min-w-0 flex-1 md:hidden">{search}</div>
+        <span className="hidden size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold md:flex">{initial}</span>
+        <span className="hidden min-w-0 flex-1 truncate text-xs md:block" title={account.label}>{account.label}</span>
         <ConnectionPanel api={api} fixture={clientAuth.mode === "fixture"} />
-      </div>
-      <div className="flex items-center gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold">{account.label[0]?.toUpperCase()}</span>
-        <span className="min-w-0 flex-1 truncate text-xs" title={account.label}>{account.label}</span>
-        <form action={signOut}><Button aria-label="Sign out" size="icon-sm" variant="ghost" type="submit"><LogOut /></Button></form>
+        <form className="hidden md:block" action={signOut}><Button aria-label="Sign out" size="icon-sm" variant="ghost" type="submit"><LogOut /></Button></form>
       </div>
     </nav>
     <section className={cn("flex min-w-0 flex-1 flex-col", sidebar && "max-md:invisible")}>
