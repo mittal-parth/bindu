@@ -52,6 +52,25 @@ Stack outputs `AgentCoreBrowserIdentifier` and `ArtifactsBucket` supply the loca
 
 From the development app, check that a real browser can sign into a dedicated test site via takeover, save the profile, close, and reopen the authenticated page; verify a screenshot, recording playback, and denial of another user's Live View and artifact access. Record the observed AWS session expiration, recording format/replay path and profile behavior. Do not promise inline MP4 downloads until tested. Stop the test sessions and clean up the specifically created test profiles.
 
+## Automatic production deployments
+
+A push to `main` must pass both verification jobs. The production job calls [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) with only `id-token: write`. Pull requests run verification only. Main runs are serialized and GitHub can supersede pending runs. The host fetches the tip of main and rejects stale SHAs. Publish GitHub Releases manually for milestones.
+
+The separate `bindu-github-deploy` CloudFormation stack in Mumbai uses [infra/deploy.yaml](../infra/deploy.yaml). Supply the matching `bindu-pilot` outputs as parameters (identifiers only). On initial setup, supply ExistingProviderArn if the account already has GitHub OIDC. Preview stack changes with CAPABILITY_IAM before applying. Update the stack separately when its template or host changes.
+
+Configure GitHub's `production` environment to allow only the branch `main`, without reviewers for automatic deployments. Copy stack outputs into environment variables.
+
+| Stack output | GitHub variable |
+| --- | --- |
+| RoleArn | AWS_ROLE_ARN |
+| Target | BINDU_INSTANCE_ID |
+| Document | BINDU_DEPLOY_DOCUMENT |
+| StatusBucket | BINDU_STATUS_BUCKET |
+
+The trust policy matches GitHub's immutable repository subject, production environment, main ref, caller workflow name, reusable workflow path and STS audience. The role can invoke only the deployment document on the configured instance and read one status object. The host writes the run ID, attempt, SHA and outcome there. Match all fields before accepting success. No AWS keys or application secrets belong in Actions. Protect changes to main, especially workflows and deployment scripts, since the host executes code from that branch as administrator.
+
+The existing checkout at `/opt/bindu/source` must be clean with the HTTPS origin. The host locks the rollout, preserves the running API and web images as `:previous`, refreshes missing runtime configuration after reboot, and runs public smoke checks. A failed build, health check or smoke test triggers a checkout and image rollback. This cannot undo data migrations, host loss or a hard process kill. Investigate timeouts via the SSM command ID before retrying. Re-run the failed job for the current main SHA or revert the change on main to deploy a correction. Use the manual bootstrap below for a fresh host.
+
 ## AWS public host
 
 1. Create a private Secrets Manager JSON secret in the staging account. Required string keys: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SARVAM_API_KEY`, `COMPOSIO_API_KEY`, `RIVET_TOKEN` (generate a strong token). Use the default Secrets Manager encryption key or explicitly authorize decryption of a customer-managed key; never put secret contents into CloudFormation parameters.
@@ -65,12 +84,12 @@ From the development app, check that a real browser can sign into a dedicated te
      --query 'Stacks[0].Outputs' --output table
    ```
 
-   Publish a GitHub Release for the reviewed commit. Use a prerelease during production acceptance. Record the release tag and full commit SHA, then use Systems Manager to access the host. In the Bindu checkout, fetch the release tag from the configured GitHub origin and confirm that it resolves to the recorded commit before building.
+   For initial bootstrap, use Systems Manager to access the host. In the Bindu checkout set DEPLOY_SHA to the full verified main commit and confirm the remote tip matches before building.
 
    ```sh
-   git fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"
-   test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$RELEASE_SHA"
-   git checkout --detach "$RELEASE_SHA"
+   git fetch --no-tags --depth=1 origin refs/heads/main
+   test "$(git rev-parse FETCH_HEAD)" = "$DEPLOY_SHA" || exit 1
+   git checkout --detach "$DEPLOY_SHA"
    mountpoint /srv/bindu/state
    ```
 

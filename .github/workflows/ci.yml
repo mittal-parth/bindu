@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -54,8 +54,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install cfn-lint==1.61.0
-      - run: cfn-lint -r ap-south-1 -t infra/pilot.yaml
+      - run: cfn-lint -r ap-south-1 -t infra/pilot.yaml infra/deploy.yaml
       - run: PYTHONDONTWRITEBYTECODE=1 python deploy/prepare-env.test.py
+      - run: bash deploy/rollout.test.sh
       - run: docker compose -f deploy/compose.yaml config --quiet
       - name: Validate production Compose configuration with synthetic values
         env:
@@ -77,3 +78,10 @@ jobs:
       - name: Remove local containers and test data
         if: always()
         run: docker compose -f deploy/compose.yaml down --volumes --remove-orphans
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'mittal-parth/bindu'
+    needs: [test, stack]
+    permissions:
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
