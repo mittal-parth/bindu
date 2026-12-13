@@ -140,7 +140,7 @@
   animation: turn-status-dot 1.2s infinite ease-in-out;
 }
 
-@keyframes turn-status-line {
+@keyframes fade-in {
   from {
     opacity: 0;
   }
@@ -150,10 +150,16 @@
 }
 
 .turn-status-line {
-  animation: turn-status-line 0.35s ease;
+  animation: fade-in 0.35s ease;
+}
+
+/* Skip the loading flash on quick conversation switches. */
+.chat-loading {
+  animation: fade-in 120ms ease 200ms backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .chat-loading,
   .turn-status-dot,
   .turn-status-line {
     animation: none;
