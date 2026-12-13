@@ -116,3 +116,16 @@ test("a rejected result observer requests reconciliation without rejecting chat 
   await expect(observeUsage(Promise.reject(new Error("unavailable")), meter)).resolves.toBeUndefined();
   expect(meter.reconcile).toBe(true);
 });
+
+test("dictation retries its receipt once without reading chat history", async () => {
+  const job = pendingTurn();
+  const dictation = {...job.buffer.run[0], output:0};
+  job.state.usagePending.run = {attempt:0, dictation};
+  job.save.mockRejectedValueOnce(new Error("offline"));
+  await settleUsage(job, "run", 0, false);
+  const restarted = {...job, state:structuredClone(job.state), buffer:{}};
+  await settleUsage(restarted, "run", 1, true);
+  expect(job.recover).not.toHaveBeenCalled();
+  expect(restarted.state.usage).toEqual([dictation]);
+  expect(restarted.state.usagePending).toEqual({});
+});

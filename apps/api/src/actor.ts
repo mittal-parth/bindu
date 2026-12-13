@@ -8,7 +8,7 @@ import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, en
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
-import { usageMeter, usageSnapshot, limitMessage, settleUsage, type UsageBuffer } from "./usage.js";
+import { hasAllowance, usageMeter, usageSnapshot, limitMessage, settleUsage, type UsageBuffer } from "./usage.js";
 import { runPiTurn, recoverUsage } from "./pi.js";
 import { configuredGmailConnections, ProviderError } from "@bindu/providers";
 
@@ -80,6 +80,16 @@ export const owner = actor({
   },
   actions: {
     usage: (c) => usageSnapshot(c.state, Date.now(), undefined, c.vars.usageBuffer),
+    canDictate: (c, botId: string) => c.state.bots.some(bot => bot.id === botId)
+      ? hasAllowance(c.state, c.vars.usageBuffer) : null,
+    recordDictation: async (c, botId: string, id: string, seconds: number) => {
+      // Convert ₹0.50/min to GLM 5.3 Flash input equivalents at ₹13.50 per million.
+      const input = Math.ceil(seconds * 0.50 * 1_000_000 / (60 * 13.50));
+      const receipt = {id, at:Date.now(), botId, input, output:0};
+      if (c.state.usage.some(entry => entry.id === id)) return;
+      c.state.usagePending[id] = {attempt:0, dictation:receipt};
+      await finishUsage(c, id, 0, false);
+    },
     retryUsage: (c, id: string, attempt: number) => finishUsage(c, id, attempt, true),
     bots: (c) => c.state.bots,
     createBot: (c, name: string, instructions: string, avatar?: BotAvatar) => {

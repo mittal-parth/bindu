@@ -334,3 +334,22 @@ test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live question resumes a park
     process.env.BINDU_MODEL_PROVIDER = "fixture";
   }
 }, 90000);
+
+test("dictation charges only the owning bot before send and respects the weekly limit", async () => {
+  const bot = await parsed<Bot>(await request("bots","POST",{name:"Voice"}));
+  const path = "bots/" + bot.id + "/dictate";
+  const form = new FormData();
+  form.set("audio", new Blob(["fixture"], {type:"audio/webm"}), "clip");
+  expect((await request(path,"POST",form,"invalid")).status).toBe(401);
+  expect((await request(path,"POST",form,"fixture-bob")).status).toBe(404);
+  expect((await request(path,"POST",new FormData())).status).toBe(400);
+  const actor = client.owner.getOrCreate(["fixture-alice"]);
+  const before = await actor.usage();
+  vi.stubEnv("BINDU_WEEKLY_TOKEN_LIMIT", String(before.input + before.output + 1));
+  try {
+    expect(await parsed(await request(path,"POST",form))).toEqual({text:"Check my calendar"});
+    expect((await request(path,"POST",form)).status).toBe(429);
+    expect((await actor.usage()).bots.find(row => row.id === bot.id)?.tokens).toBe(1235);
+    expect(await actor.runs(bot.id)).toEqual([]);
+  } finally { vi.unstubAllEnvs(); }
+});

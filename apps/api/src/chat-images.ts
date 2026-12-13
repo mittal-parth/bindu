@@ -1,3 +1,4 @@
+import { boundedForm } from "./multipart.js";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { chatImageLimits as limits } from "@bindu/contracts";
@@ -22,24 +23,10 @@ async function prepare(file: File) {
   throw new ProviderError(400, "Could not resize image.");
 }
 
-/** Limit the multipart stream even if the sender omits Content-Length. */
 export async function imageMessage(request: Request, ownerId: string, botId: string) {
   const max = limits.count * limits.bytes + 1024 * 1024;
   const tooLarge = new ProviderError(413, "Send up to 10 images of 5 MB each.");
-  if (!request.body || Number(request.headers.get("content-length")) > max) throw tooLarge;
-  let size = 0;
-  const bounded = request.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      size += chunk.length;
-      if (size > max) throw tooLarge;
-      controller.enqueue(chunk);
-    },
-  }));
-  const form = await new Response(bounded, {headers:request.headers}).formData()
-    .catch(() => {
-      if (size > max) throw tooLarge;
-      throw new ProviderError(400, "Invalid multipart upload.");
-    });
+  const form = await boundedForm(request, max, tooLarge);
   const prompt = form.get("prompt") ?? "";
   const files = form.getAll("images");
   if (typeof prompt !== "string" || prompt.trim().length > 20_000 || !files.length || files.length > limits.count ||

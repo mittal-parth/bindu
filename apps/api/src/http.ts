@@ -7,7 +7,8 @@ import type { registry } from "./actor.js";
 import type { BrowserSession, Artifact } from "@bindu/contracts";
 import { parseAvatar } from "@bindu/contracts/avatar";
 import { verifyOwner } from "./auth.js";
-import { planUsage } from "./usage.js";
+import { dictate, audioClip } from "./dictation.js";
+import { limitMessage, planUsage } from "./usage.js";
 import { terminal } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 
@@ -121,6 +122,15 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
         }
         if (path.length === 2 && method === "PATCH") {
           return respond(await owner.updateBot(botId, await body(request, botFields.partial())));
+        }
+        if (sub === "dictate" && path.length === 3 && method === "POST") {
+          const file = await audioClip(request);
+          const admission = await owner.canDictate(botId);
+          if (admission === null) return notFound();
+          if (!admission) return json({error:limitMessage}, 429);
+          const {text, seconds} = await dictate(file);
+          if (seconds > 0) await owner.recordDictation(botId, crypto.randomUUID(), seconds);
+          return json({text});
         }
         if (sub === "screen" && path.length === 3 && method === "GET") return respond(await owner.screen(botId));
         if (sub === "images" && path.length === 4 && method === "GET") {

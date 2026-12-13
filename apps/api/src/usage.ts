@@ -24,11 +24,16 @@ function recent(state: OwnerState, now: number, buffer: UsageBuffer = {}) {
   return [...unique.values()].sort((a, b) => a.at - b.at);
 }
 
+/** Apply the same account allowance to model turns and standalone dictation. */
+export function hasAllowance(state: OwnerState, buffer: UsageBuffer, limit = weeklyLimit()) {
+  return limit === null || recent(state, Date.now(), buffer).reduce((sum, e) => sum + e.input + e.output, 0) < limit;
+}
+
 /** Check before each provider request, including continuations after tool calls. */
 export function usageMeter(state: OwnerState, buffer: UsageBuffer, runId: string, botId: string, limit = weeklyLimit()) {
   return {
     available() {
-      return limit === null || recent(state, Date.now(), buffer).reduce((sum, e) => sum + e.input + e.output, 0) < limit;
+      return hasAllowance(state, buffer, limit);
     },
     blocked: false,
     reconcile: false,
@@ -61,7 +66,9 @@ export async function settleUsage(job: Settlement, runId: string, attempt: numbe
   const marker = {...pending};
   let saving = false;
   try {
-    if (reconcile) {
+    // Dictation has no Pi turn to replay. Retry only its original receipt.
+    if ("dictation" in marker) buffer[runId] = [marker.dictation];
+    else if (reconcile) {
       const recovered = await job.recover(marker.botId, marker.base);
       // A wake-up and a scheduled retry can arrive together.
       if (state.usagePending[runId]?.attempt !== attempt) return;

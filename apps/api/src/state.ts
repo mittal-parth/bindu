@@ -6,8 +6,10 @@ export type UsageReceipt = { id: string; at: number; botId: string; input: numbe
 /** One owner's durable state. Actor keys are derived from verified identities. */
 export type OwnerState = {
   usage: UsageReceipt[];
-  /** Pi history after this base can restore an interrupted accounting write. */
-  usagePending: Record<string, { botId: string; base: number; attempt: number; retryAt?: number }>;
+  /** Recover a turn from Pi history or a standalone dictation from its receipt. */
+  usagePending: Record<string, { attempt: number; retryAt?: number } & (
+    { botId: string; base: number } | { dictation: UsageReceipt }
+  )>;
   bots: Bot[];
   runs: Run[];
   events: RunEvent[];
