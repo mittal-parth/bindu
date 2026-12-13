@@ -118,6 +118,7 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
         if (path.length === 2 && method === "PATCH") {
           return respond(await owner.updateBot(botId, await body(request, botFields.partial())));
         }
+        if (sub === "screen" && path.length === 3 && method === "GET") return respond(await owner.screen(botId));
         if (sub === "runs") {
           if (path.length === 3) {
             if (method === "GET") return respond(await owner.runs(botId));

@@ -55,7 +55,8 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   await page.reload();
   await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
   await createBot(page, "Writer");
-  await expect(page.getByText("Hello, Bindu!", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("log").getByText("Hello, Bindu!", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation").getByText("Hello, Bindu!", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: new RegExp(name) }).click();
   await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Hello, Bindu!");
   const second = await browser.newContext({ baseURL: new URL(firstBotUrl).origin, reducedMotion: "reduce" });
@@ -66,6 +67,30 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   const unauthenticated = await request.get(`http://127.0.0.1:3001/api/bindu/bots`);
   expect(unauthenticated.status()).toBe(401);
   await second.close();
+});
+
+test("switching bots keeps navigation mounted across clicks and browser history", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, "North");
+  const north = page.url();
+  await createBot(page, "South");
+  const south = page.url();
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  const canvas = await nav.getByRole("link", { name: /North/ }).locator("canvas").elementHandle();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/bindu/bots") requests.push(request.url());
+  });
+  await nav.getByRole("link", { name: /North/ }).click();
+  await expect(page).toHaveURL(north);
+  await expect(page.getByRole("heading", { name: "North", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(south);
+  await expect(page.getByRole("heading", { name: "South", exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(nav.getByRole("link", { name: /North/ })).toHaveAttribute("aria-current", "page");
+  expect(await canvas.evaluate((element) => element.isConnected)).toBe(true);
+  expect(requests).toEqual([]);
 });
 
 test("renders Markdown in assistant replies after streaming and reload", async ({ page }) => {
@@ -134,6 +159,14 @@ test("schedule panel, approvals and browser artifacts", async ({ page, request }
   await screen.getByRole("button",{name:"Open browser"}).click();
   const opened = screen.getByRole("region",{name:"Browser session"});
   await expect(opened.getByRole("img", { name: "Browser live view" })).toBeVisible();
+  await expect(screen.getByRole("combobox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await panel.getByRole("button", { name: "Close schedules" }).click();
+  await send(page, "A text-only follow-up");
+  await expect(page.getByTestId("assistant-reply").last()).toContainText("A text-only follow-up");
+  await page.getByRole("button", { name: `Schedules for ${name}` }).click();
+  await panel.getByRole("button", { name: "See bot’s screen" }).click();
+  await expect(opened.getByRole("img", { name: "Browser live view" })).toBeVisible();
   const control = opened.getByRole("button", { name: "Take control" });
   const dialogBox = await screen.boundingBox();
   const controlBox = await control.boundingBox();
@@ -165,7 +198,7 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await createBot(page, "Inbox assistant");
   const address = page.url();
   await page.getByRole("button", { name: "Connections", exact: true }).click();
-  const panel = page.getByRole("region", { name: "Connected accounts" });
+  const panel = page.getByRole("dialog", { name: "Connect apps" });
   await panel.getByRole("button", { name: "Connect demo inbox" }).click();
   await expect(panel.getByText("Demo inbox · connected", {exact:true})).toBeVisible();
   await page.reload();
@@ -173,6 +206,7 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await expect(panel.getByText("Demo inbox · connected", {exact:true})).toBeVisible();
   await panel.getByRole("button", { name: "Read inbox" }).click();
   await expect(panel.getByText("Welcome to the demo inbox")).toBeVisible();
+  await panel.getByRole("button", { name: "Close connections" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
   await page.goto(address);
@@ -298,8 +332,9 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   await checkBubbleLayout(0.85);
 });
 
-test("larger sign-in and sidebar avatars visibly follow nearby pointer movement", async ({ page }) => {
-  test.setTimeout(120_000); // Software-rendered avatars take longer to paint on CI.
+test("only the hovered avatar reacts across sign-in, bot list, chat and schedules", async ({ page }) => {
+  // Disable idle bobbing and blinking so only a targeted gaze changes the bitmap.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
   const signInAvatars = page.locator("main [data-shape]");
@@ -312,52 +347,74 @@ test("larger sign-in and sidebar avatars visibly follow nearby pointer movement"
   await expect(signInAvatars.last().locator("canvas")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
-  async function checkMovement(avatar: Locator) {
+  async function checkMovement(avatar: Locator, neighbors: Locator[] = []) {
     await avatar.scrollIntoViewIfNeeded();
-    await expect(avatar.locator("canvas, svg").first()).toBeVisible();
+    const frame = (item: Locator) => item.locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    const others = () => Promise.all(neighbors.map(frame));
     const box = (await avatar.boundingBox())!;
-    const paint = avatar.locator(":scope > div").first();
-    // Check the visible shift without waiting for the compositor to interpolate it.
-    await paint.evaluate((element) => { element.style.transitionProperty = "none"; });
-    const paintElement = await paint.elementHandle();
-    // Sample the rendered transform in the browser while software WebGL paints.
-    const waitForShift = (direction: number, distance: number) => page.waitForFunction(
-      ({ element, direction, distance }) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m41 * direction > distance,
-      { element: paintElement, direction, distance },
-      { timeout: 25_000 },
-    );
-    const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.mouse.move(x - box.width / 2, y);
-    await waitForShift(-1, box.width * 0.05);
-    await page.mouse.move(x + box.width / 2, y);
-    await waitForShift(1, box.width * 0.05);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.mouse.move(x - box.width / 2, y);
-    await expect(paint).toHaveCSS("transform", "none");
+    const idle = await frame(avatar);
+    const before = await others();
+    await page.mouse.move(box.x + 2, y);
+    await expect.poll(() => frame(avatar)).not.toBe(idle);
+    const left = await frame(avatar);
+    await page.mouse.move(box.x + box.width - 2, y);
+    await expect.poll(() => frame(avatar)).not.toBe(left);
+    await expect(avatar.locator(":scope > div")).toHaveCSS("transform", "none");
+    expect(await others()).toEqual(before);
+    await page.mouse.move(1, 1);
+    await expect.poll(() => frame(avatar)).toBe(idle);
+    expect(await others()).toEqual(before);
   }
 
-  await checkMovement(signInAvatars.nth(1));
+  await checkMovement(signInAvatars.nth(1), [signInAvatars.first(), signInAvatars.last()]);
   await page.setViewportSize({ width: 1100, height: 700 });
   await capture(page, "sign-in-avatars.png");
   await signIn(page);
+  await createBot(page, "Neighbor");
   const name = "Pointer assistant";
   await createBot(page, name);
   const listAvatar = page.getByRole("navigation", { name: "Bots" }).getByRole("link", { name: new RegExp(name) }).locator("[data-shape]");
   await expect(listAvatar).toHaveCSS("width", "48px");
-  await checkMovement(listAvatar);
+  const neighbor = page.getByRole("link", { name: /Neighbor/ }).locator("[data-shape]");
   const header = page.getByRole("button", { name: `Schedules for ${name}` });
   await header.click();
   const panelAvatar = page.getByRole("complementary", { name: "Schedules" }).locator("[data-shape]");
   await expect(panelAvatar).toHaveCSS("width", "88px");
-  await checkMovement(panelAvatar);
+  const center = page.getByRole("log").locator("[data-shape]");
+  await checkMovement(listAvatar, [neighbor, center, panelAvatar]);
+  await checkMovement(panelAvatar, [neighbor, center, listAvatar]);
+  await checkMovement(center, [neighbor, listAvatar, panelAvatar]);
   await expect(header.locator("[data-shape] > div")).toHaveCSS("transform", "none");
   await capture(page, "sidebar-avatar.png");
+
+  // With normal motion the face should turn horizontally and vertically inside its fixed box.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const box = (await panelAvatar.boundingBox())!;
+  const eyes = () => panelAvatar.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+    let x = 0, y = 0, count = 0;
+    // The default bot has dark eyes on a blue body.
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 200 || data[i + 2] > 60) continue;
+      x += (i / 4) % width;
+      y += Math.floor(i / 4 / width);
+      count++;
+    }
+    return { x: x / count + canvas.offsetLeft, y: y / count + canvas.offsetTop };
+  });
+  await page.mouse.move(box.x + 3, box.y + 3);
+  await page.waitForTimeout(900); // Let the turn settle before sampling the first pose.
+  const upperLeft = await eyes();
+  await page.mouse.move(box.x + box.width - 3, box.y + box.height - 3);
+  await expect.poll(async () => (await eyes()).x - upperLeft.x).toBeGreaterThan(5);
+  await expect.poll(async () => (await eyes()).y - upperLeft.y).toBeGreaterThan(3);
+  await expect(panelAvatar.locator(":scope > div")).toHaveCSS("transform", "none");
 });
 
 test("animated avatar materials, persistence, pointer gaze and run states", async ({ page }) => {
-  test.setTimeout(120_000); // Software WebGL can be slower than a user’s GPU.
+  test.setTimeout(240_000); // Software WebGL can be slower than a user’s GPU.
   await signIn(page);
   const name = "Research assistant";
   const nav = page.getByRole("navigation", { name: "Bots" });
@@ -371,10 +428,11 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   const frame = () => preview.locator("canvas, svg").first().evaluate((element) => element instanceof HTMLCanvasElement ? element.toDataURL() : element.outerHTML);
   // Reduced motion removes idle bobbing, making the change from pointer gaze observable.
   async function checkPointer() {
-    await page.mouse.move(450,100);
+    const box = (await preview.locator("[data-shape]").boundingBox())!;
+    await page.mouse.move(box.x + 2, box.y + box.height / 2);
     await page.waitForTimeout(120); // Allow the material to paint the first gaze.
     const firstFrame = await frame();
-    await page.mouse.move(800,100);
+    await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
     await expect.poll(frame).not.toBe(firstFrame);
   }
   await checkPointer();
@@ -422,4 +480,82 @@ test("animated avatar materials, persistence, pointer gaze and run states", asyn
   await expect.poll(() => activity.getAttribute("data-look")).not.toBe(initialLook);
   await approval.getByRole("button",{name:"Deny"}).click();
   await expect(page.locator('[data-shape="rocket"][data-state="waiting"]')).toHaveCount(0);
+});
+
+test.describe("mobile navigation", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("swipe between chat and bot search, then dismiss apps", async ({ page }) => {
+    const client = await page.context().newCDPSession(page);
+    async function swipe(x: number, y: number, dx: number, dy: number) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 5; i++) {
+        await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }] });
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+
+    await signIn(page);
+    await createBot(page, "Pocket assistant");
+    const chatUrl = page.url();
+    const nav = page.getByRole("navigation", { name: "Bots" });
+    const draft = page.getByRole("textbox", { name: "Message" });
+    await draft.fill("Unsent draft");
+    await page.evaluate(() => {
+      navigator.vibrate = (pattern) => {
+        if (pattern !== 0) document.body.dataset.vibrated = "true";
+        return true;
+      };
+    });
+    await swipe(70, 300, 5, 140);
+    await expect(nav).toBeHidden();
+    await swipe(40, 300, 200, 5);
+    await expect(nav).toBeVisible();
+    await expect(page.locator("body")).toHaveAttribute("data-vibrated", "true");
+    await expect(page).toHaveURL(chatUrl);
+    expect((await nav.boundingBox())?.width).toBe(390);
+    await expect(draft).toBeHidden();
+    await capture(page, "mobile-bots.png");
+    const search = nav.getByRole("searchbox");
+    await search.fill("missing-bot");
+    await expect(nav.getByText("No matching bots")).toBeVisible();
+    await search.fill("POCKET");
+    await nav.getByRole("link", { name: /Pocket assistant/ }).click();
+    await expect(draft).toHaveValue("Unsent draft");
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await nav.getByRole("button", { name: "Connections" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect apps" });
+    await expect(dialog.getByText(/Demo inbox/)).toBeVisible();
+    await expect(dialog).toHaveCSS("transform", "none");
+    await capture(page, "mobile-apps.png");
+    const bounds = (await dialog.boundingBox())!;
+    expect(bounds.width).toBe(390);
+    expect(bounds.y + bounds.height).toBeCloseTo(844, 0);
+    await swipe(185, bounds.y + 20, 0, 125);
+    await expect(dialog).toBeHidden();
+    await swipe(300, 340, -180, 0);
+    await expect(draft).toHaveValue("Unsent draft");
+  });
+});
+
+test("Gmail authorization, refresh and disconnect in the app dialog", async ({ page }) => {
+  const gmail = { id: "test-gmail", app: "gmail" };
+  const connectLink = "https://example.com/authorize";
+  let pending = true;
+  await page.route("**/api/bindu/connections", (route) => route.fulfill({
+    json: [pending ? { ...gmail, status: "pending", connectLink } : { ...gmail, status: "connected" }],
+  }));
+  await page.route("**/api/bindu/connections/test-gmail/revoke", (route) =>
+    route.fulfill({ json: { ...gmail, status: "revoked" } }));
+  await signIn(page);
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Connect apps" });
+  await expect(dialog.getByRole("link", { name: "Authorize Gmail" })).toHaveAttribute("href", connectLink);
+  pending = false;
+  await dialog.getByRole("button", { name: "Check connection" }).click();
+  await expect(dialog.getByText("1 connected")).toBeVisible();
+  await dialog.getByRole("button", { name: "Disconnect" }).click();
+  await expect(dialog.getByRole("button", { name: "Connect Gmail" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });

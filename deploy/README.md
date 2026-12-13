@@ -55,6 +55,8 @@ From the development app, check that a real browser can sign into a dedicated te
 ## AWS public host
 
 1. Create a private Secrets Manager JSON secret in the staging account. Required string keys: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SARVAM_API_KEY`, `COMPOSIO_API_KEY`, `RIVET_TOKEN` (generate a strong token). Use the default Secrets Manager encryption key or explicitly authorize decryption of a customer-managed key; never put secret contents into CloudFormation parameters.
+
+   Add the optional `TAVILY_API_KEY` string to enable public web search in the API.
 2. Update the reviewed stack with `DeployHost=true AppSecretArn=<secret-arn> ExpiryDate=`, keeping the same browser name and region. A blank expiry removes the staging review tag from the persistent stack. Preview and review the change set. The template creates a public subnet and only opens TCP 80/443, a single EC2 instance with IMDSv2, SSM access, an Elastic IP, a separately encrypted gp3 EBS volume, versioned private Rivet object storage and a private CloudWatch log group. Bootstrap installs the pinned Docker Compose version and mounts the volume at `/srv/bindu/state`. Docker requires that mount before starting. The API and control plane share only the private Docker network. The host role supplies short-lived AWS credentials to trusted containers. Do not schedule arbitrary untrusted containers on this host.
 3. Obtain stack outputs without exposing secret values:
 

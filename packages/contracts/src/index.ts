@@ -28,6 +28,7 @@ export type Schedule = { id: string; botId: string; prompt: string; cron: string
 export type ScheduleReceipt = { scheduleId: string; occurrenceId: string; runId: string };
 export type BrowserSession = { id: string; runId: string; provider?: "agentcore"; status: "automating" | "taken-over" | "closed" | "expired" };
 export type Artifact = { id: string; runId: string; kind: "screenshot" | "replay"; contentType: string };
+export type BotScreen = { session?: BrowserSession; artifacts: Artifact[] };
 export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "status"; status: RunStatus }
   | { type: "text"; text: string }

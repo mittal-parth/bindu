@@ -12,9 +12,9 @@ export function Landing({ mode, notice, passwordTestEnabled }: { mode: AuthMode;
   return <main className="flex min-h-svh flex-col items-center justify-center px-4 py-16">
     <div className="flex w-full max-w-sm flex-col items-center">
       <div aria-hidden className="flex items-end justify-center sm:gap-2">
-        <BotAvatar avatar={{ shape: "cat", color: "#8b5cf6", material: "fluffy" }} size={80} followPointer="expressive" />
-        <BotAvatar avatar={{ ...defaultAvatar, material: "fluffy" }} size={128} followPointer="expressive" />
-        <BotAvatar avatar={{ shape: "barbell", color: "#f8a01c", material: "glass" }} size={80} followPointer="expressive" />
+        <BotAvatar avatar={{ shape: "cat", color: "#8b5cf6", material: "fluffy" }} size={80} />
+        <BotAvatar avatar={{ ...defaultAvatar, material: "fluffy" }} size={128} />
+        <BotAvatar avatar={{ shape: "barbell", color: "#f8a01c", material: "glass" }} size={80} />
       </div>
       <h1 className="mt-8 text-2xl font-semibold tracking-tight">Bindu</h1>
       <p className="mt-2 text-center text-sm text-muted-foreground">Your personal assistant. Here, even when you’re away.</p>
