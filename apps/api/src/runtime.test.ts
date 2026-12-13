@@ -269,3 +269,68 @@ test.runIf(process.env.BINDU_USAGE_SMOKE === "1")("live usage is isolated and bl
     else process.env.BINDU_WEEKLY_TOKEN_LIMIT = priorLimit;
   }
 }, 90_000);
+
+async function waitingQuestion(bot: Bot, prompt: string) {
+  const run = await parsed<Run>(await request(`bots/${bot.id}/runs`, "POST", { prompt }));
+  const actor = client.owner.getOrCreate(["fixture-alice"]);
+  const journal = () => actor.events(bot.id, run.id, 0);
+  await expect.poll(async () => (await journal())?.run.status, {timeout: 45000}).toBe("waiting");
+  const event = (await journal())?.events.find(e => e.type === "question");
+  if (event?.type !== "question") throw new Error("Missing question");
+  const path = `bots/${bot.id}/runs/${run.id}`;
+  return { path, question: event.question, url: path + "/questions/" + event.question.id };
+}
+
+test("only the owner can answer once, and a cancelled question stays closed", async () => {
+  const bot = await parsed<Bot>(await request("bots", "POST", {name:"Questions"}));
+  const { path, url } = await waitingQuestion(bot, "/ask Continue?");
+  const yes = { choices: ["Yes"] };
+  expect((await request(url, "POST", yes, "fixture-bob")).status).toBe(404);
+  expect((await request(url, "POST", { approved:true })).status).toBe(400);
+  for (const choices of [[], ["Yes", "No"], ["Other"]]) {
+    expect((await request(url, "POST", { choices })).status).toBe(404);
+  }
+  expect((await request(url, "POST", yes)).ok).toBe(true);
+  expect((await request(url, "POST", yes)).status).toBe(404);
+  const all = await events(await request(path + "/events"));
+  expect(all.filter(e => e.type === "answer")).toHaveLength(1);
+  expect(all.at(-1)).toMatchObject({type:"status", status:"completed"});
+  const second = await waitingQuestion(bot, "/ask Continue?");
+  expect((await request(second.path + "/cancel", "POST")).ok).toBe(true);
+  expect((await request(second.url, "POST", yes)).status).toBe(404);
+}, 15000);
+
+test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live question resumes a parked Pi tool", async () => {
+  process.env.BINDU_MODEL_PROVIDER = "sarvam";
+  const createMeter = metering.usageMeter;
+  let reported = 0;
+  const spy = vi.spyOn(metering, "usageMeter").mockImplementation((...args) => {
+    const meter = createMeter(...args);
+    const record = meter.record;
+    meter.record = receipt => {
+      reported += receipt.input + receipt.output;
+      record(receipt);
+    };
+    return meter;
+  });
+  try {
+    const bot = await parsed<Bot>(await request("bots","POST",{name:"Question smoke"}));
+    const actor = client.owner.getOrCreate(["fixture-alice"]);
+    const charged = async () => (await actor.usage()).bots.find(row => row.id === bot.id)?.tokens;
+    const { path, url, question } = await waitingQuestion(bot,
+      "Use ask_user_question to ask if I want a summary with Yes and No choices. After I answer, repeat my answer exactly.");
+    expect(question.options).toEqual(["Yes", "No"]);
+    const beforeAnswer = reported;
+    expect(beforeAnswer).toBeGreaterThan(0);
+    expect(await charged()).toBe(beforeAnswer);
+    expect((await request(url, "POST", {choices:[], custom:"violet42"})).ok).toBe(true);
+    const all = await events(await request(path + "/events"));
+    expect(all.at(-1)).toMatchObject({type:"status", status:"completed"});
+    expect(all.filter(e => e.type === "text").map(e => e.text).join("")).toContain("violet42");
+    expect(reported).toBeGreaterThan(beforeAnswer);
+    expect(await charged()).toBe(reported);
+  } finally {
+    spy.mockRestore();
+    process.env.BINDU_MODEL_PROVIDER = "fixture";
+  }
+}, 90000);

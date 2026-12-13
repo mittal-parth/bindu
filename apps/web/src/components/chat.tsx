@@ -1,9 +1,9 @@
 "use client";
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { ArrowUp, Paperclip, X, LoaderCircle, Monitor, ShieldCheck, Square } from "lucide-react";
+import { ArrowUp, Check, Paperclip, X, LoaderCircle, Monitor, ShieldCheck, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message, ApiError } from "@/lib/api";
-import type { Approval, Bot, BotScreen, Run } from "@/lib/contracts";
+import type { Approval, Bot, BotScreen, Run, UserQuestion, QuestionAnswer } from "@/lib/contracts";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotAvatar } from "./bot-avatar";
 import { defaultAvatar } from "@bindu/contracts/avatar";
@@ -188,7 +188,17 @@ function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: Ru
   const [actionError, setActionError] = useState<string>();
   const [stopping, setStopping] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, Approval>>();
-  const text = events.flatMap((event) => event.type === "text" ? [event.text] : []).join("");
+  // Keep text before and after each tool call in transcript order on replay.
+  const parts: (string | UserQuestion)[] = [];
+  const answers = new Map<string, QuestionAnswer>();
+  for (const event of events) {
+    if (event.type === "text") {
+      if (typeof parts.at(-1) === "string") parts[parts.length - 1] += event.text;
+      else parts.push(event.text);
+    }
+    if (event.type === "question") parts.push(event.question);
+    if (event.type === "answer") answers.set(event.questionId, event.answer);
+  }
   const status = events.findLast((event) => event.type === "status");
   const currentStatus = status?.type === "status" ? status.status : run.status;
   const approvals = new Map<string, Approval>();
@@ -220,23 +230,97 @@ function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: Ru
         {run.prompt}
       </MessageContent>
     </Message>
-    {text && <Message from="assistant">
+    {parts.map((part, index) => typeof part === "string" ? <Message key={index} from="assistant">
       <span className="sr-only">{bot.name} <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></span>
       <MessageContent data-testid="assistant-reply">
-        <MessageResponse streaming={!terminal}>{text}</MessageResponse>
+        <MessageResponse streaming={!terminal && index === parts.length - 1}>{part}</MessageResponse>
       </MessageContent>
-    </Message>}
+    </Message> : <QuestionCard key={`question-${part.id}`} item={part} answer={answers.get(part.id)}
+      active={currentStatus === "waiting" && !stopping}
+      submit={answer => api.json(`${runPath(bot.id, run.id)}/questions/${encodeURIComponent(part.id)}`, post(answer))} />)}
     {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}
     {terminal && currentStatus !== "completed" && <p className="text-xs capitalize text-muted-foreground">{currentStatus}</p>}
     {connection === "reconnecting" && <p className="text-xs text-muted-foreground">Reconnecting…</p>}
-    {connection === "connecting" && terminal && !text && <p className="chat-loading text-xs text-muted-foreground">Loading reply…</p>}
+    {connection === "connecting" && terminal && !parts.length && <p className="chat-loading text-xs text-muted-foreground">Loading reply…</p>}
     {(errors.length > 0 || failure || actionError) && <div role="alert" className="text-sm text-destructive">{[...errors, failure, actionError].filter(Boolean).join(" ")}</div>}
     {!terminal && <ThinkingIndicator bot={bot}
-      state={currentStatus === "waiting" ? "waiting" : text ? "working" : "thinking"}
-      label={currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Getting ready…" : text ? "Working…" : "Thinking…"}>
+      state={currentStatus === "waiting" ? "waiting" : parts.length ? "working" : "thinking"}
+      label={currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Getting ready…" : parts.length ? "Working…" : "Thinking…"}>
       <Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button>
     </ThinkingIndicator>}
   </article>;
+}
+
+/** Offer a direct single choice or collect several options and a written answer. */
+function QuestionCard({ item, answer, active, submit }: {
+  item: UserQuestion;
+  answer?: QuestionAnswer;
+  active: boolean;
+  submit: (answer: QuestionAnswer) => Promise<unknown>;
+}) {
+  const [choices, setChoices] = useState<string[]>([]);
+  const [custom, setCustom] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string>();
+  async function send(value: QuestionAnswer) {
+    if (!active || pending) return;
+    setPending(true);
+    setError(undefined);
+    try { await submit(value); }
+    catch (cause) {
+      setError(cause instanceof ApiError && cause.status === 404 ? "This question is no longer pending." : message(cause));
+      setPending(false);
+    }
+  }
+  if (answer || !active) return <div className="border-l-2 pl-3 text-sm wrap-anywhere">
+    <p className="text-muted-foreground">{item.question}</p>
+    {answer && <p className="mt-1 font-medium">{[...answer.choices, answer.custom].filter(Boolean).join(", ")}</p>}
+  </div>;
+  return <form aria-label="Answer question" className="w-full max-w-lg rounded-2xl border bg-card p-3 text-sm shadow-xs"
+    onSubmit={event => {
+      event.preventDefault();
+      if (choices.length || custom.trim()) void send({choices, ...(custom.trim() ? {custom: custom.trim()} : {})});
+    }}>
+    <fieldset disabled={pending} className="min-w-0">
+      <legend className="w-full px-2 pt-1 pb-2 font-semibold wrap-anywhere">{item.question}</legend>
+      {item.multiple && <p className="px-2 pb-2 text-xs text-muted-foreground">Select all that apply</p>}
+      <div onKeyDown={event => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+        const index = buttons.indexOf(event.target as HTMLButtonElement);
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          buttons[(index + step + buttons.length) % buttons.length]?.focus();
+        } else if (/^[1-6]$/.test(event.key) && !event.repeat) {
+          buttons[Number(event.key) - 1]?.click();
+        }
+      }}>
+        {item.options.map((option, index) => {
+          const selected = choices.includes(option);
+          return <Button key={option} type="button" variant="ghost" aria-pressed={item.multiple ? selected : undefined}
+            className="h-auto min-h-11 w-full justify-start gap-3 rounded-lg px-2 text-left whitespace-normal aria-pressed:bg-muted"
+            onClick={() => {
+              if (!item.multiple) void send({choices:[option]});
+              else setChoices(selected ? choices.filter(value => value !== option) : [...choices, option]);
+            }}>
+            <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md border bg-background font-mono text-xs text-muted-foreground">
+              {selected ? <Check /> : index + 1}
+            </span>
+            <span className="min-w-0 wrap-anywhere">{option}</span>
+          </Button>;
+        })}
+      </div>
+      <div className="mt-2 flex items-center gap-2 border-t pt-2">
+        <input aria-label="Custom answer" placeholder="Type your own answer…" maxLength={2000}
+          className="h-10 min-w-0 flex-1 rounded-lg bg-transparent px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          value={custom} onChange={event => setCustom(event.target.value)} />
+        <Button type="submit" aria-label="Submit answer" className="rounded-full" size="icon"
+          disabled={!choices.length && !custom.trim()}>{pending ? <LoaderCircle className="animate-spin" /> : <ArrowUp />}</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-destructive">{error}</p>}
+    </fieldset>
+  </form>;
 }
 
 function ApprovalCard({ approval, decide }: { approval: Approval; decide: (approved: boolean) => Promise<void> }) {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Approval, Bot, BotScreen, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
+import type { Approval, QuestionAnswer, Bot, BotScreen, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
 
 export type UsageReceipt = { id: string; at: number; botId: string; input: number; output: number };
 
@@ -95,4 +95,20 @@ export function decideApproval(state: OwnerState, botId: string, runId: string, 
   approval.status = approved ? "approved" : "denied";
   emit(state, runId, { type: "approval", approval: { ...approval } });
   return approval;
+}
+
+/** Record one validated answer before the actor resumes this same run. */
+export function answerQuestion(state: OwnerState, botId: string, runId: string, id: string, answer: QuestionAnswer) {
+  const run = state.runs.find(item => item.botId === botId && item.id === runId);
+  if (run?.status !== "waiting") return null;
+  const pending = state.events.filter(event => event.runId === runId &&
+    (event.type === "question" || event.type === "answer" || event.type === "approval")).at(-1);
+  if (pending?.type !== "question" || pending.question.id !== id) return null;
+  const { choices, custom } = answer;
+  const count = choices.length + (custom?.trim() ? 1 : 0);
+  if (!count || (!pending.question.multiple && count > 1) || new Set(choices).size !== choices.length ||
+      choices.some(choice => !pending.question.options.includes(choice))) return null;
+  emit(state, runId, { type: "answer", questionId: id, answer });
+  setStatus(state, run, "queued");
+  return run;
 }

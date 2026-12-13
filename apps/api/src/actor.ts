@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
 import { db, type RawAccess } from "rivetkit/db";
-import type { Approval, Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
+import type { Approval, QuestionAnswer, Bot, BrowserSession, Artifact } from "../../../packages/contracts/src/index.js";
 import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
-import { botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
+import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
@@ -121,6 +121,13 @@ export const owner = actor({
       await c.schedule.after(10, "pump");
       return run;
     },
+    answer: async (c, botId: string, runId: string, id: string, answer: QuestionAnswer) => {
+      const run = answerQuestion(c.state, botId, runId, id, answer);
+      if (!run) return null;
+      await c.saveState({ immediate: true });
+      await c.schedule.after(10, "pump");
+      return run;
+    },
     decide: async (c, botId: string, runId: string, id: string, approved: boolean) => {
       const run = c.state.runs.find(item => item.id === runId && item.botId === botId);
       if (!run || run.status !== "waiting" || c.vars.decidingRuns[runId]) return null;
@@ -195,7 +202,11 @@ export const owner = actor({
           setStatus(c.state, run, "failed");
           return;
         }
-        const schedule = run.imageIds?.length ? undefined : await scheduleCommand(c, run.botId, run.prompt) ?? (engine === "fixture" ? await demoSchedule(c, run.botId, run.prompt) : undefined);
+        const answers = new Map<string, QuestionAnswer>();
+        for (const event of c.state.events) {
+          if (event.runId === run.id && event.type === "answer") answers.set(event.questionId, event.answer);
+        }
+        const schedule = answers.size || run.imageIds?.length ? undefined : await scheduleCommand(c, run.botId, run.prompt) ?? (engine === "fixture" ? await demoSchedule(c, run.botId, run.prompt) : undefined);
         if (run.status !== "running") return;
         if (schedule !== undefined) {
           emit(c.state, run.id, {type:"text",text:schedule});
@@ -223,8 +234,7 @@ export const owner = actor({
             return;
           }
           const outcome = await runPiTurn({
-            meter,
-            ownerId, db:c.db, bot:{...bot}, run:{...run},
+            meter, answers, ownerId, db:c.db, bot:{...bot}, run:{...run},
             base:c.state.baseByRun[run.id],
             emitted:c.state.events.filter(event=>event.runId===run.id&&event.type==="text").map(event=>event.type==="text"?event.text:"").join(""),
             storeBase:async base=>{
@@ -275,6 +285,11 @@ export const owner = actor({
             },
           });
           if(run.status!=="running")return;
+          if (typeof outcome === "object") {
+            emit(c.state, run.id, { type: "question", question: outcome });
+            setStatus(c.state, run, "waiting");
+            return;
+          }
           const draft = findDraft();
           if (draft?.status === "pending") {
             emit(c.state, run.id, { type: "approval", approval: { ...draft } });
@@ -283,6 +298,19 @@ export const owner = actor({
           }
           if(outcome!=="completed")emit(c.state, run.id, {type:"error",message:meter.blocked ? limitMessage : outcome==="interrupted"?"Run interrupted during durable provider recovery":"Model turn did not complete"});
           setStatus(c.state,run,outcome);
+        } else if (run.prompt.startsWith("/ask ")) {
+          const answer = answers.get("fixture");
+          if (answer) {
+            emit(c.state, run.id, { type: "text", text: "You chose " + [...answer.choices, answer.custom].filter(Boolean).join(", ") });
+            setStatus(c.state, run, "completed");
+          } else {
+            const multiple = run.prompt.startsWith("/ask many ");
+            emit(c.state, run.id, { type: "question", question: {
+              id: "fixture", question: run.prompt.slice(multiple ? 10 : 5), multiple,
+              options: multiple ? ["Email", "Calendar", "Tasks"] : ["Yes", "No"],
+            } });
+            setStatus(c.state, run, "waiting");
+          }
         } else if (run.prompt.toLowerCase().startsWith("/approve ")) {
           const approval = { id: randomUUID(), runId: run.id, summary: run.prompt.slice(9), status: "pending" as const };
           c.state.approvals.push(approval);
@@ -305,11 +333,14 @@ export const owner = actor({
         emit(c.state, run.id, { type: "error", message: "Turn could not complete" });
         setStatus(c.state, run, "failed");
       } finally {
-        delete c.vars.activeBots[run.botId];
-        if (terminal(run.status)) c.log.info({msg:"Run ended",runId:run.id,status:run.status});
-        await c.saveState({ immediate: true });
-        // The user-visible result is already durable. Never fail or replay it for an accounting write.
-        if (meter) await finishUsage(c, run.id, 0, meter.reconcile);
+        // An immediate answer resumes the same run. Keep its usage buffer until settlement finishes.
+        try {
+          if (terminal(run.status)) c.log.info({msg:"Run ended",runId:run.id,status:run.status});
+          await c.saveState({ immediate: true });
+          if (meter) await finishUsage(c, run.id, 0, meter.reconcile);
+        } finally {
+          delete c.vars.activeBots[run.botId];
+        }
         if (c.state.runs.some((item) => item.status === "queued")) await c.schedule.after(10, "pump");
       }
     },
