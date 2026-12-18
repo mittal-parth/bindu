@@ -71,6 +71,12 @@ The trust policy matches GitHub's immutable repository subject, production envir
 
 The existing checkout at `/opt/bindu/source` must be clean with the HTTPS origin. The host locks the rollout, preserves the running API and web images as `:previous`, rebuilds the private environment after reboot or when the deployment changes its renderer, and runs public smoke checks. When the renderer changes, a failed deployment restores the previous environment alongside the images. A failed build, health check or smoke test triggers a checkout and image rollback. This cannot undo data migrations, host loss or a hard process kill. Investigate timeouts via the SSM command ID before retrying. Re-run the failed job for the current main SHA or revert the change on main to deploy a correction. Use the manual bootstrap below for a fresh host.
 
+### Docker disk space
+
+Before each automated build, the host tags the running API and web images for rollback, prunes dangling images and clears unused build cache older than 24 hours. If the Docker filesystem has less than 10 GiB free after image cleanup, it clears all unused build cache instead. This leaves tagged images, containers, networks, volumes and the separate state disk intact.
+
+The rollout checks free space again before changing the checkout. If less than 10 GiB remains, it stops with the running release in place. Check `docker system df` and `df -h /var/lib/docker` on the host. Investigate other disk use or increase the root volume before rerunning the failed deployment. Keep the tagged rollback images available.
+
 ## AWS public host
 
 1. Create a private Secrets Manager JSON secret in the staging account. Required string keys: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SARVAM_API_KEY`, `COMPOSIO_API_KEY`, `RIVET_TOKEN` (generate a strong token). Use the default Secrets Manager encryption key or explicitly authorize decryption of a customer-managed key; never put secret contents into CloudFormation parameters.

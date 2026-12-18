@@ -22,6 +22,25 @@ smoke() {
   bash deploy/smoke-production.sh "$mode"
 }
 
+# Reclaim old layers on the dedicated builder without touching tagged images or volumes.
+prepare_build_space() {
+  local root available minimum=$((10 * 1024 * 1024))
+  root=$(docker info --format '{{.DockerRootDir}}')
+  docker image prune --force | tail -n 1
+  available=$(df -Pk "$root" | awk 'NR == 2 { print $4 }')
+  if (( available < minimum )); then
+    docker builder prune --all --force | tail -n 1
+  else
+    docker builder prune --all --force --filter until=24h | tail -n 1
+  fi
+  available=$(df -Pk "$root" | awk 'NR == 2 { print $4 }')
+  echo "Docker storage available before build: $((available / 1024)) MiB."
+  if (( available < minimum )); then
+    echo "Less than 10 GiB free after cleanup. Leaving the running deployment in place." >&2
+    return 1
+  fi
+}
+
 # Recover the volatile environment after reboot. Secret rotation remains a separate operation.
 if [[ ! -f "$config" ]]; then
   python3 deploy/prepare-env.py "$@"
@@ -31,6 +50,7 @@ for service in api web; do
   image=$(docker inspect --format '{{.Image}}' "bindu-$service-1")
   docker tag "$image" "bindu-$service:previous"
 done
+prepare_build_space
 
 rollback() {
   trap - EXIT
