@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUpRight, ChevronDown, Menu, Plus, X } from "lucide-react";
 import { Doodle, Hills, PencilDefs, Plane } from "./art";
 import { ProductTour } from "./features";
-import { Cinema, PromptBook } from "./examples";
+import { PromptBook } from "./examples";
 import { useMeadowMotion } from "./motion";
 import "./home.css";
 import "./tour.css";
@@ -25,21 +25,24 @@ const bots = [
     reply: "The Saturday wheel class just opened up. There are six spots left. Want to see the schedule?",
     action: "Show the details", result: "Saturday, 11 am to 1 pm. Clay and firing are included. The booking page is open for you to review." },
   { id: "summit", name: "Travel", job: "Plan a trip",
-    description: "Watch your travel bot browse, step in to sign in or change a search, then hand the browser back. You can revisit its screenshots in chat.",
+    description: "Tell your travel bot how you like to get around. It can use your preferences to compare routes and build an itinerary around your train home.",
     prompt: "Find a quiet weekend near Bengaluru. No car, please.",
     reply: "How about Mysuru by train? You could walk the old market on Saturday and visit the lake on Sunday.",
     action: "Plan Sunday", result: "Start with a walk at Kukkarahalli Lake, then stop for dosa in Vontikoppal. I’d leave the afternoon open for the train home." },
 ] as const;
 
+const repository = "https://github.com/mittal-parth/bindu";
+
 const questions = [
-  ["What’s a Bindu bot?", "It’s a personal AI assistant you give a name, a job and a chat of its own. You can keep travel plans in one conversation and your reading list in another."],
-  ["How do I get started?", "Sign in, create a bot and give it a name. Tell it what you’d like help with in chat. Connect the apps it needs from the bot list."],
+  ["What’s a Bindu bot?", "It’s an AI assistant with a job you choose. Make one bot for your inbox and another for weekend trips. Each has its own chat, instructions and schedule."],
+  ["How do I get started?", "Sign in, create a bot and give it a name. Type or dictate your first request. Try “Find a pottery class near me this weekend and check if there’s room for two.”"],
   ["Do I have to keep Bindu open?", "You can close the tab. Your bots keep working and scheduled tasks run when they’re due. Open the conversation to see what happened."],
   ["How do I give a bot a recurring job?", "Tell it what to do and when, like “Check the studio timetable every Friday morning.” Tap the bot’s name in chat to see or pause its schedules."],
-  ["How do apps work together?", "Connect the accounts you want to use from Apps. Then ask a bot to do something across them, like turn feedback from Slack into Linear issues or bring Notion notes to your next meeting. The examples here use sample data."],
-  ["Can I give different bots different instructions?", "Yes. Give each bot a job when you create it. Tell a travel planner to favour trains and a writing buddy to keep your drafts short. Each bot has its own conversation and schedules."],
+  ["Which apps can I connect?", "Open Apps to see what’s available. Connect Gmail and your bot can check your inbox and prepare replies. You approve each draft before it’s saved. The app examples here use sample data."],
+  ["What does my bot remember?", "Each bot has its own chat history. It can refer back to earlier messages when you ask a follow-up. Save preferences like “I prefer trains” in the bot’s instructions so they apply to future trips."],
   ["Can I see what my bot is doing?", "Open the bot’s screen to watch it browse. You can take control, make a change and hand it back. When a bot asks for your approval, you can accept or decline in chat."],
-];
+  ["Is Bindu open source?", <>Yes. Bindu runs on Rivet Actors and uses open-weight models. <a href={repository} className="underline">Read the source</a> or follow the setup guide to run your own copy.</>],
+] as const;
 
 function Brand() {
   return <a href="#top" className="home-brand"><span aria-hidden />Bindu</a>;
@@ -62,7 +65,7 @@ function Navigation() {
       <a href="#demo">Try Bindu</a>
       <a href="#ideas">Use cases</a>
       <a href="#faq">FAQ</a>
-      <a href="https://github.com/mittal-parth/bindu" className="home-source" target="_blank" rel="noopener noreferrer">
+      <a href={repository} className="home-source" target="_blank" rel="noopener noreferrer">
         GitHub <ArrowUpRight aria-hidden size={17}/>
       </a>
     </nav>
@@ -128,8 +131,8 @@ function Meadow() {
           <span key={flights} className={flights ? "flying" : ""}><Plane /></span>
           {flights > 0 && <small key={`message-${flights}`}>{["Special delivery!", "Air mail!", "One more loop?"][(flights-1)%3]}</small>}
         </button>
-        <h1>Your own little<br/>team of <Underline>bots.</Underline></h1>
-        <p>Ask one AI bot to sort your inbox and another to plan a trip. They keep working while you’re away.</p>
+        <h1>Your always-on<br/>personal <Underline>assistant.</Underline></h1>
+        <p>Open source, fast alternative to Grok bot.</p>
         <div className="home-actions"><Start/><a className="how-link" href="#demo">Try the demo <ArrowDown size={17}/></a></div>
       </div>
       <div className="panorama" id="bots">
@@ -173,7 +176,6 @@ export function HomePage() {
   return <main ref={root} className="bindu-home" id="top">
     <PencilDefs/>
     <Meadow/>
-    <Cinema/>
     <PromptBook/>
     <Questions/>
     <footer className="home-close">

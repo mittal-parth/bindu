@@ -51,7 +51,7 @@ function revealOnScroll(root: HTMLElement) {
     }
   });
   const targets = root.querySelectorAll(
-    ".features h2, .bento > *, .tour-frame, .app-shelf, .day, .routine-art, .cinema-window, .prompt-page, .home-close .sun-face"
+    ".features h2, .bento > *, .tour-frame, .app-shelf, .day, .routine-art, .prompt-page, .home-close .sun-face"
   );
   for (const target of targets) {
     if (target.getBoundingClientRect().top >= window.innerHeight) observer.observe(target);

@@ -166,7 +166,7 @@ export function Hills() {
   </svg>;
 }
 
-/** A mountain stamp for the stack of travel photos. */
+/** A mountain stamp for the travel preference postcard. */
 export function Stamp() {
   return <svg aria-hidden viewBox="0 0 116 140" className="stamp" fill="none" strokeWidth="2">
     <path d="M3 4H112V136H3Z" fill="var(--color-sky)" strokeDasharray="4 4"/>

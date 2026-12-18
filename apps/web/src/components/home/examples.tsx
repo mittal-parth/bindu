@@ -17,15 +17,14 @@ export function Cinema() {
   function select(id: string) {
     choose(chosen => chosen.includes(id) ? chosen.filter(seat => seat !== id) : [...chosen.slice(-1), id]);
   }
-  return <section className="cinema" id="screen" aria-label="Browser handoff demo">
+  return <div className="tour-window cinema" role="group" aria-label="Browser handoff demo">
     <div className="cinema-story">
-      <h2>Mind if I take the wheel?</h2>
-      <p>Watch your bot work in its browser. Step in to sign in, change a filter or pick the perfect seats. Hand it back to finish the search.</p>
+      <p className="cinema-request">Find two seats together for Saturday’s 7 pm show.</p>
       <div className="cinema-note">
         <Doodle bot="summit" />
-        <p aria-live="polite">{control === "bot" ? "I found two seats in row C for the 7 pm show. Want to move closer?" : yours ?
-          "You’re in charge. Pick two seats, then hand the browser back to me." :
-          "Got it. I’ll keep " + seats.join(" and ") + " in the plan for Saturday. Nothing booked."}</p>
+        <p aria-live="polite">{control === "bot" ? "I found C3 and C4. Take control to try different seats." : yours ?
+          "I’ve paused. Pick two seats, then hand the browser back." :
+          "I’ve added " + seats.join(" and ") + " to Saturday’s plan. Nothing booked."}</p>
       </div>
     </div>
     <div className="cinema-window">
@@ -49,9 +48,9 @@ export function Cinema() {
           }))}
         </div>
       </div>
-      <div className="cinema-stub"><span>Sample booking</span><strong aria-live="polite">{seats.length === 2 ? seats.join(" + ") : seats.length ? seats[0] + " + pick one" : "Pick two seats"}</strong></div>
+      <div className="cinema-stub"><span>Demo only</span><strong aria-live="polite">{seats.length === 2 ? seats.join(" + ") : seats.length ? seats[0] + " + pick one" : "Pick two seats"}</strong></div>
     </div>
-  </section>;
+  </div>;
 }
 
 const ideas = [

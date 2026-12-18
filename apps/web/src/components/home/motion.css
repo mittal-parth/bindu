@@ -61,15 +61,15 @@
     .bento > [data-arrived]:nth-child(3n+2) { animation-delay: 95ms; }
     .bento > [data-arrived]:nth-child(3n) { animation-delay: 190ms; }
   }
-  [data-arrived] :is(.crew-stage svg, .icon-fan span, .prints > span, .ink-note),
+  [data-arrived] :is(.crew-stage svg, .icon-fan span, .memory-note, .voice-sample),
   .app-shelf[data-arrived] button {
     animation: meadow-pop 570ms ease-out 270ms backwards;
   }
-  [data-arrived] :is(.crew-stage svg, .icon-fan span, .prints > span, .app-shelf button):nth-child(2n) { animation-delay: 380ms; }
+  [data-arrived] :is(.crew-stage svg, .icon-fan span, .app-shelf button):nth-child(2n) { animation-delay: 380ms; }
   [data-arrived] :is(.crew-stage svg, .icon-fan span, .app-shelf button):nth-child(3n) { animation-delay: 490ms; }
   .routine-tile[data-arrived]:not([aria-pressed=true]) .alarm svg { animation: meadow-ring 500ms ease-out 380ms; }
   .routine-tile[aria-pressed=true] .alarm { animation: meadow-ring 380ms ease-out; }
-  .approval-tile[aria-pressed=true] .ink-note span { animation: meadow-stamp 260ms ease-out; }
+  .voice-tile[aria-pressed=true] .voice-sample { animation: meadow-stamp 260ms ease-out; }
   .from-bot.reply, .tour-results > .is-assistant, .app-example p, .questions details[open] p {
     animation: meadow-reply var(--dur-change) var(--ease-out);
   }

@@ -3,7 +3,7 @@
 /** The illustrated overview and sample app pairings share one catalog of local icons. */
 import Image from "next/image";
 import { useState } from "react";
-import { ArrowDownRight, Check, Repeat2, RotateCcw } from "lucide-react";
+import { ArrowDownRight, Check, Mic, Repeat2, RotateCcw, Search } from "lucide-react";
 import { Doodle, Plane, Stamp } from "./art";
 import { Demo } from "./demo";
 
@@ -62,23 +62,38 @@ function AppIcon({ id }: { id: App }) {
 }
 
 /** Small discoveries on the cards stay separate from the tour's simulated actions. */
-function Features() {
+function Features({ showBrowser }: { showBrowser: (open: boolean) => void }) {
   const [late, setLate] = useState(false);
-  const [flipped, setFlipped] = useState(false);
-  const [approved, setApproved] = useState(false);
+  const [recall, setRecall] = useState(false);
+  const [dictated, setDictated] = useState(false);
   return <section className="features home-section" id="features" aria-label="Bindu features">
-    <h2>A little help with a lot</h2>
+    <h2>Leave it with Bindu</h2>
     <div className="bento">
-      <a className="crew" href="#demo">
+      <a className="crew" href="#demo" onClick={() => showBrowser(false)}>
         <ArrowDownRight/>
-        <strong>One bot per job</strong><span>Give each its own instructions and a chat to come back to.</span>
+        <strong>Long-running tasks</strong><span>Ask for a shortlist of jobs. Your bot keeps searching after you close your laptop.</span>
         <div className="crew-stage" aria-hidden>
           <Doodle bot="mango" working/><Doodle bot="marigold" working/><Doodle bot="summit" working/>
         </div>
       </a>
+      <button className="memory-tile" aria-pressed={recall} onClick={() => setRecall(!recall)}>
+        <Repeat2/>
+        <strong>Memory</strong><span>{recall ? "Next trip? Your bot checks trains first." : "Each bot uses past chats and saved preferences."}</span>
+        <span className="memory-note" aria-live="polite">
+          <Stamp/>
+          <span>{recall ? "By rail, then!" : "I prefer trains."}</span>
+        </span>
+      </button>
+      <a className="apps-tile" href="#apps">
+        <ArrowDownRight/>
+        <strong>Connected apps</strong><span>Let your bot check Gmail and draft replies for you.</span>
+        <div className="icon-fan" aria-hidden>
+          {(["gmail","slack","notion","linear"] as const).map(id => <span key={id}><AppIcon id={id}/></span>)}
+        </div>
+      </a>
       <button className="routine-tile" aria-pressed={late} onClick={() => setLate(!late)}>
         <Repeat2/>
-        <strong>On a schedule</strong><span>Get a daily brief, even with your laptop closed.</span>
+        <strong>On a schedule</strong><span>{late ? "Get an evening recap every day." : "Wake up to a daily inbox brief."}</span>
         <span className="alarm" aria-live="polite">
           <svg viewBox="0 0 166 65" fill="none" strokeWidth="2.6" aria-hidden>
             <path d="M29 54Q-4 36 19 12T59 19M110 17Q136-11 152 18T140 55" fill="var(--poppy)"/>
@@ -88,25 +103,11 @@ function Features() {
           {late ? "6 pm" : "8 am"}
         </span>
       </button>
-      <a className="apps-tile" href="#apps">
+      <a className="browser-tile" href="#demo" onClick={() => showBrowser(true)}>
         <ArrowDownRight/>
-        <strong>Connected apps</strong><span>Turn a Slack thread into a task in Linear.</span>
-        <div className="icon-fan" aria-hidden>
-          {(["googlecalendar","slack","notion","linear"] as const).map(id => <span key={id}><AppIcon id={id}/></span>)}
-        </div>
-      </a>
-      <button className="photo-tile" aria-pressed={flipped} onClick={() => setFlipped(!flipped)}>
-        <Repeat2/>
-        <strong>Ask with a photo</strong><span>Drop an image into chat and ask about it.</span>
-        <span className="prints" aria-hidden>
-          <span><Doodle bot="marigold"/></span><span><Stamp/></span>
-        </span>
-      </button>
-      <a className="browser-tile" href="#screen">
-        <ArrowDownRight/>
-        <strong>A browser you can share</strong><span>Watch your bot browse, take control, then hand it back.</span>
-        <div aria-hidden className="tiny-browser">
-          <i/><i/><i/><Plane/>
+        <strong>Web search and browsing</strong><span>Search for showtimes and browse the seating plan. Step in to pick your seats.</span>
+        <div aria-hidden className="search-scene">
+          <Search/><Plane/>
           <svg viewBox="0 0 242 60" fill="none" strokeWidth="2">
             <path d="M0 42Q62 3 125 39Q186-5 245 15V62H0Z" fill="var(--mint)"/>
             <path d="M0 57Q68 19 163 38T245 29V62H0Z" fill="var(--field)"/>
@@ -116,11 +117,15 @@ function Features() {
           </svg>
         </div>
       </a>
-      <button className="approval-tile" aria-pressed={approved} onClick={() => setApproved(!approved)}>
+      <button className="voice-tile" aria-pressed={dictated} onClick={() => setDictated(!dictated)}>
         <Repeat2/>
-        <strong>You decide</strong><span>Review a draft before your bot saves it.</span>
-        <span className="ink-note" aria-live="polite">Dear Mira,<i/><i/><i/>
-          <span>{approved ? "Approved" : "Draft"}</span>
+        <strong>Voice dictation</strong><span>Speak your request, then edit it before sending.</span>
+        <span className="voice-sample" aria-live="polite">
+          <Mic size={23}/>
+          {dictated ? "Check Friday fares." : <svg aria-hidden viewBox="0 0 144 48" strokeWidth="4">
+            {[4, 9, 16, 7, 12, 24, 37, 21, 12, 6, 14, 31, 40, 24, 16, 7, 14, 21, 11, 5].map((height, i) =>
+              <path key={i} d={`M${4 + 7*i} ${24-height/2}v${height}`}/>)}
+          </svg>}
         </span>
       </button>
     </div>
@@ -134,8 +139,8 @@ function AppStories() {
   const example = examples[active];
   return <section className="app-stories" id="apps" aria-label="App examples">
     <div className="app-intro">
-      <h2>Your apps.<br/>One chat.</h2>
-      <p>Pick an app. See how a conversation in one can turn into a task, a draft or a meeting in another.</p>
+      <h2>Put your apps<br/>to work</h2>
+      <p>Pick an app to try a sample task. See how your bot turns a Slack thread into a Linear issue or adds receipts to a spreadsheet.</p>
       <div className="app-shelf" role="group" aria-label="Pick an app">
         {appIds.map(id => <button key={id} aria-pressed={active === id} aria-label={apps[id]} title={apps[id]}
           onClick={() => { setActive(id); finish(false); }}>
@@ -155,5 +160,6 @@ function AppStories() {
 }
 
 export function ProductTour() {
-  return <><Features/><Demo/><AppStories/></>;
+  const [browser, showBrowser] = useState(false);
+  return <><Features showBrowser={showBrowser}/><Demo browser={browser} showBrowser={showBrowser}/><AppStories/></>;
 }

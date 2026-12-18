@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 
 test("home stays public and Get started opens chat after sign-in", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("team of bots");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("personal assistant");
+  await expect(page.getByText("Open source, fast alternative to Grok bot.", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "GitHub" })).toHaveAttribute("href", "https://github.com/mittal-parth/bindu");
   await expect(page.locator('input[type="password"], input[type="email"]')).toHaveCount(0);
@@ -17,7 +18,7 @@ test("home stays public and Get started opens chat after sign-in", async ({ page
   await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
   await expect(page).toHaveURL("/bots");
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("team of bots");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("personal assistant");
   await page.getByRole("link", { name: "Get started" }).first().click();
   await expect(page).toHaveURL("/bots");
   await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
@@ -31,7 +32,7 @@ test("signed-out chat visits require sign-in and Google errors stay on the sign-
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("Sign-in did not finish.");
   await page.getByRole("link", { name: "Back home" }).click();
   await expect(page).toHaveURL("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("team of bots");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("personal assistant");
 });
 
 test("Meadow follows the pointer, reveals tiles once and respects a change to reduced motion", async ({ page }) => {
@@ -162,7 +163,20 @@ test("demo conversations keep their answers, approvals and schedules locally", a
   await button("Inbox").click();
   await expect(meeting).toBeChecked();
   await expect(routine).not.toBeChecked();
+  await button("Browser").click();
+  await button("Take control").click();
+  await button("Seat C3").click();
+  await expect(button("Hand back")).toBeDisabled();
+  await button("Seat C5").click();
+  await button("Chat").click();
+  await expect(meeting).toBeChecked();
+  await button("Browser").click();
+  await expect(button("Seat C5")).toHaveAttribute("aria-pressed", "true");
   await button("Reset").click();
+  await button("Browser").click();
+  await expect(button("Seat C5")).toBeDisabled();
+  await expect(button("Seat C5")).toHaveAttribute("aria-pressed", "false");
+  await button("Chat").click();
   await expect(routine).toBeChecked();
   await button("Writing buddy").click();
   await button("Deny").click();
@@ -181,11 +195,14 @@ test("mobile visitors can switch bots, hand a browser back and borrow prompts", 
   await expect(demo.getByRole("paragraph").filter({ hasText: /Exactly!/ })).toBeVisible();
   await demo.getByRole("button", { name: "Study partner schedules" }).click();
   await demo.getByRole("switch").click();
-  await demo.getByRole("link", { name: "Try browser control" }).click();
-  const screen = page.getByRole("region", { name: "Browser handoff demo" });
+  await demo.getByRole("button", { name: "Browser", exact: true }).click();
+  const screen = demo.getByRole("group", { name: "Browser handoff demo" });
+  const scrollBefore = await page.evaluate(() => scrollY);
   const seat = screen.getByRole("button", { name: "Seat B1" });
   await expect(seat).toBeDisabled();
   await screen.getByRole("button", { name: "Take control" }).click();
+  await expect(page).toHaveURL(/#demo$/);
+  expect(await page.evaluate(() => scrollY)).toBe(scrollBefore);
   await expect(screen.getByRole("button", { name: "Seat B3" })).toBeDisabled();
   await seat.click();
   await screen.getByRole("button", { name: "Seat B2" }).click();
@@ -194,6 +211,8 @@ test("mobile visitors can switch bots, hand a browser back and borrow prompts", 
   await expect(seat).toBeDisabled();
   await screen.getByRole("button", { name: "Replay" }).click();
   await expect(screen.getByText("C3 + C4")).toBeVisible();
+  await demo.getByRole("button", { name: "Chat", exact: true }).click();
+  await expect(demo.getByRole("switch")).not.toBeChecked();
   for (const category of ["Learning", "Home", "Work", "Weekends"]) {
     await page.getByRole("button", { name: category, exact: true }).click();
     await expect(page.getByRole("button", { name: /Copy prompt for/ })).toHaveCount(3);
@@ -209,10 +228,15 @@ test("the illustrated bento leads to eight local app workflows", async ({ page }
   await expect(features.locator("a, button")).toHaveCount(6);
   await features.getByRole("button", { name: /On a schedule/ }).click();
   await expect(features.getByText("6 pm", { exact: true })).toBeVisible();
-  await features.getByRole("button", { name: /Ask with a photo/ }).click();
-  await expect(features.getByRole("button", { name: /Ask with a photo/ })).toHaveAttribute("aria-pressed", "true");
-  await features.getByRole("button", { name: /You decide/ }).click();
-  await expect(features.getByText("Approved")).toBeVisible();
+  await features.getByRole("button", { name: /Memory/ }).click();
+  await expect(features.getByText("By rail, then!")).toBeVisible();
+  await features.getByRole("button", { name: /Voice dictation/ }).click();
+  await expect(features.getByText("Check Friday fares.")).toBeVisible();
+  await features.getByRole("link", { name: /Web search and browsing/ }).click();
+  await expect(page).toHaveURL(/#demo$/);
+  await expect(page.getByRole("button", { name: "Take control" })).toBeVisible();
+  await features.getByRole("link", { name: /Long-running tasks/ }).click();
+  await expect(page.getByRole("form", { name: "Answer question" })).toBeVisible();
   await features.getByRole("link", { name: /Connected apps/ }).click();
   await expect(page).toHaveURL(/#apps$/);
   const apps = page.getByRole("region", { name: "App examples" });

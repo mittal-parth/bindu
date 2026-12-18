@@ -1,6 +1,15 @@
 [
   {
     "date": "2026-12-18",
+    "macrostructure": "Bento Grid",
+    "theme": "Hum",
+    "nav": "N1b",
+    "footer": "Ft5",
+    "enrichment": "E5 Custom Illustration Centerpiece",
+    "brief": "Bindu’s always-on assistant with illustrated tasks and an inline browser demo"
+  },
+  {
+    "date": "2026-12-18",
     "macrostructure": "Manifesto",
     "theme": "custom",
     "theme_axes": "light / heavy sans / sunflower yellow",
