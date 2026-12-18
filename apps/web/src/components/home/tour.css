@@ -14,7 +14,7 @@
   padding: 0 clamp(.875rem, 3.5vw, 3rem) clamp(.875rem, 3.5vw, 3rem);
   border-radius: 2rem;
 }
-.tour-caption, .tour-bar, .tour-status, .tour-compose, .cinema-bar, .cinema-stub {
+.tour-caption, .tour-bar, .tour-status, .tour-compose, .cinema-stub {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -57,11 +57,6 @@
   --portrait-ink: var(--pencil);
   --composer-shadow: 0 3px 0 var(--pencil);
 }
-.tour-window[hidden] { display: none; }
-.tour-views { display: flex; gap: .25rem; }
-.tour-views button { padding-inline: 1rem; border-radius: var(--radius-pill); }
-.tour-views button:hover { background: var(--color-sheet); }
-.tour-views button[aria-pressed=true] { background: var(--color-pen); color: var(--color-sheet); }
 .tour-window button:focus-visible { outline-offset: -3px; }
 .tour-list, .tour-chat, .tour-details { display: flex; flex-direction: column; min-width: 0; padding: .75rem; }
 .tour-list { width: 24%; background: var(--color-page); gap: .25rem; }
@@ -155,37 +150,39 @@
 .tour-schedule [role=switch]::before { content: ""; position: absolute; width: 44px; height: 44px; }
 .tour-window[data-panel=chat] .tour-details { display: none; }
 
-/* The browser example doubles as a tear-off cinema ticket. */
-.tour-window.cinema {
-  display: grid;
-  grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
-  align-items: center;
-  gap: clamp(1rem, 4vw, 4rem);
-  padding: clamp(1rem, 3vw, 3rem);
+/* Match the app’s full-screen view within the bounds of the demo. */
+.tour-window:has(.tour-screen) > :not(.tour-screen) { visibility: hidden; }
+.tour-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.tour-screen header { position: relative; padding: var(--space-sm) var(--space-2xl) var(--space-sm) var(--space-lg); }
+.tour-screen header button { position: absolute; top: .25rem; right: .25rem; width: 44px; }
+.tour-screen header h2 { font: 650 1.125rem/1.3 var(--font-body); letter-spacing: -.02em; }
+.tour-screen header h2 + p { margin: .25rem 0 0; font-size: .875rem; color: var(--color-body); max-width: none; }
+.tour-screen footer { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); padding: var(--space-md); }
+.tour-screen footer span { font-size: .8125rem; color: var(--color-body); }
+.cinema {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  padding: var(--space-sm);
   background: var(--color-pink);
 }
-.cinema-request, .cinema-note p {
-  padding: var(--space-md);
-  border-radius: 1.4rem 1.4rem 1.4rem .25rem;
-  background: var(--color-sheet);
-  max-width: 30ch;
-}
-.cinema-request { margin-left: auto; border-radius: 1.4rem 1.4rem .25rem 1.4rem; background: var(--color-sky); }
-.cinema-note { display: flex; gap: var(--space-sm); align-items: center; margin-top: var(--space-lg); }
-.cinema-note svg { width: 20%; flex: none; transform: rotate(-7deg); }
 .cinema-window {
+  width: min(100%, 30rem);
+  margin: auto;
   background: var(--color-page);
   text-align: center;
   border: 2px solid;
   border-radius: 1.35rem;
   box-shadow: 3px 5px 0 var(--pencil);
 }
-.cinema-bar, .cinema-stub { padding: .75rem 1.25rem; font-size: .875rem; }
-.cinema-bar { background: var(--color-sheet); border-radius: 1.25rem 1.25rem 0 0; border-bottom: 1px solid var(--color-rule); }
-.cinema-bar span { display: flex; align-items: center; gap: .375rem; }
-.cinema-bar button { background: var(--color-pen); color: var(--color-page); border-radius: var(--radius-pill); padding-inline: 1rem; font-weight: 570; }
-.cinema-bar button:hover:not(:disabled) { background: var(--color-blue); }
-.cinema-bar button:disabled { opacity: .55; }
 .cinema-show { padding: 1.75rem .5rem 1.25rem; }
 .cinema-show strong { display: block; font: 550 clamp(1.375rem, 2.2vw, 2rem)/1.15 var(--font-display); letter-spacing: -.045em; }
 .cinema-show > span { font-size: .875rem; color: var(--color-body); }
@@ -205,7 +202,7 @@
 .cinema-seats button[aria-pressed=true] span { color: var(--color-sheet); background: var(--color-blue); border-color: var(--pencil); }
 .cinema-seats button[data-taken=true] span { box-shadow: none; background: var(--color-shadow); border-color: transparent; }
 .cinema-seats button:enabled:hover span { transform: translateY(-2px); }
-.cinema-stub { border-top: 2px dashed var(--color-rule); padding-block: 1.25rem; }
+.cinema-stub { border-top: 2px dashed var(--color-rule); padding: var(--space-md); font-size: .875rem; }
 .cinema-stub strong { font-size: 1rem; }
 
 .prompt-book { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr); gap: clamp(2rem,6vw,6rem); }
@@ -227,28 +224,20 @@
 }
 @media (max-width: 52rem) {
   .prompt-book { grid-template-columns: minmax(0,1fr); gap: 2rem; }
-  .tour-window.cinema {
-    grid-template-columns: minmax(0, 1fr);
-    padding: var(--space-xs);
-    gap: var(--space-xs);
-    align-content: center;
-    height: 36rem;
-    max-height: max(30rem, 80svh);
-  }
-  .cinema-request { display: none; }
-  .cinema-note { margin: 0; justify-content: center; }
-  .cinema-note svg { width: 3rem; }
-  .cinema-note p { max-width: 38ch; font-size: .875rem; padding: var(--space-xs) var(--space-sm); }
+  .tour-screen header { padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-md); }
+  .tour-screen header h2 { font-size: 1rem; }
+  .tour-screen header h2 + p { font-size: .8125rem; line-height: 1.3; }
+  .tour-screen footer { flex-wrap: wrap; padding: var(--space-xs); gap: .25rem var(--space-xs); }
+  .tour-screen footer span { width: 100%; text-align: center; }
+  .cinema { padding: var(--space-xs); }
+  .cinema-stub { padding: var(--space-xs) var(--space-sm); }
   .cinema-show { padding: .75rem .25rem; }
   .cinema-show > svg { margin-block: .5rem .25rem; }
   .cinema-show strong { font-size: 1.2rem; }
-  .cinema-bar, .cinema-stub { padding: .5rem .75rem; }
-  .tour-views button { padding-inline: .75rem; }
-  .tour-caption { min-height: 3.75rem; }
   .prompt-book > div:first-child { position: static; }
   .tour { width: min(100% - 2rem, 34rem); }
   .tour-frame { margin-top: 1.75rem; padding: 0 .75rem 1.125rem; border-radius: 1.5rem; }
-  .tour-caption { padding-inline: .25rem; font-size: .8rem; }
+  .tour-caption { min-height: 3.25rem; padding-inline: .25rem; font-size: .8rem; }
   .tour-window { height: auto; border-radius: 1rem; }
   .tour-window .tour-mobile { display: inline-flex; }
   .tour-list, .tour-window[data-panel=list] .tour-chat, .tour-window[data-panel=details] .tour-chat { display: none; }
@@ -268,16 +257,16 @@
   .tour { width: 100%; }
   .tour > h2, .tour > p { padding-inline: var(--gutter); }
   .tour-frame { border-radius: 0; }
-  .cinema-bar, .cinema-stub { padding: .75rem; gap: .25rem; font-size: .8125rem; }
-  .cinema-bar button { padding-inline: .75rem; }
-  .tour-views button { padding-inline: .625rem; gap: .3rem; }
   .prompt-tabs button { font-size: .875rem; padding-inline: .75rem; }
 }
 @media (max-width: 23rem) {
-  .cinema-bar svg { display: none; }
-  .cinema-bar, .cinema-stub { padding-block: .375rem; }
   .tour-chat .tour-bar { justify-content: flex-end; }
   .tour-chat .bot-title { margin-right: 6%; }
+}
+@media (max-width: 52rem) and (max-height: 41rem) {
+  .cinema-show { padding-block: .5rem .25rem; }
+  .cinema-show > svg { margin-block: .25rem 0; max-width: 12rem; }
+  .cinema-stub { padding-block: .25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .cinema-seats button:enabled:hover span { transform: none; }

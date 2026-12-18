@@ -2,55 +2,62 @@
 
 /** Local browser handoff and starter prompts for the public product tour. */
 import { useState } from "react";
-import { Check, Copy, MousePointer2, RotateCcw, X } from "lucide-react";
-import { Doodle } from "./art";
+import { Check, Copy, RotateCcw, X } from "lucide-react";
+import { Dialog } from "radix-ui";
+import { Button } from "../ui/button";
 import { BotAvatar, suggestedAvatar } from "../bot-avatar";
 
 const rows = ["A", "B", "C", "D"];
 const taken = ["A1", "A2", "A5", "B3", "B4", "C1", "D5", "D6"];
 
 /** The pretend cinema never reserves seats or contacts an external site. */
-export function Cinema() {
+export function Cinema({ bot }: { bot: string }) {
   const [control, setControl] = useState<"bot" | "you" | "done">("bot");
   const [seats, choose] = useState(["C3", "C4"]);
   const yours = control === "you";
   function select(id: string) {
     choose(chosen => chosen.includes(id) ? chosen.filter(seat => seat !== id) : [...chosen.slice(-1), id]);
   }
-  return <div className="tour-window cinema" role="group" aria-label="Browser handoff demo">
-    <div className="cinema-story">
-      <p className="cinema-request">Find two seats together for Saturday’s 7 pm show.</p>
-      <div className="cinema-note">
-        <Doodle bot="summit" />
-        <p aria-live="polite">{control === "bot" ? "I found C3 and C4. Take control to try different seats." : yours ?
-          "I’ve paused. Pick two seats, then hand the browser back." :
-          "I’ve added " + seats.join(" and ") + " to Saturday’s plan. Nothing booked."}</p>
-      </div>
-    </div>
-    <div className="cinema-window">
-      <div className="cinema-bar"><span><MousePointer2 size={17}/>{yours ? "You have control" : "Bot has control"}</span>
-        {control === "done" ? <button onClick={() => { choose(["C3","C4"]); setControl("bot"); }}><RotateCcw size={15}/> Replay</button> :
-          <button disabled={seats.length !== 2} onClick={() => setControl(yours ? "done" : "you")}>{yours ? "Hand back" : "Take control"}</button>}
-      </div>
-      <div className="cinema-show">
-        <strong>Midnight at the Marigold</strong>
-        <span>Saturday · 7 pm · Screen 2</span>
-        <svg viewBox="0 0 300 26" fill="none" strokeWidth="2" aria-hidden>
-          <path d="M3 17Q148-8 297 17L296 23Q151 1 4 24Z" fill="var(--butter)"/>
-        </svg>
-        <div className="cinema-seats" role="group" aria-label="Choose two seats">
-          {rows.flatMap(row => Array.from({length: 6}, (_, col) => {
-            const id = row + (col+1);
-            return <button key={id} aria-label={"Seat " + id} aria-pressed={seats.includes(id)}
-              disabled={!yours || taken.includes(id)} data-taken={taken.includes(id)} onClick={() => select(id)}>
-              <span>{taken.includes(id) ? <X size={13}/> : id}</span>
-            </button>;
-          }))}
+  // Stay inside the demo frame instead of portalling over the landing page.
+  return <Dialog.Content className="tour-screen">
+    <header>
+      <Dialog.Title>{bot}’s screen</Dialog.Title>
+      <Dialog.Description aria-live="polite">
+        {control === "bot" ? "I found C3 and C4. Take control to change seats." : yours ?
+          "Pick two seats, then hand the browser back." :
+          "I’ve added " + seats.join(" and ") + " to Saturday’s plan. Nothing booked."}
+      </Dialog.Description>
+      <Dialog.Close aria-label="Close bot screen"><X size={19}/></Dialog.Close>
+    </header>
+    <div className="cinema">
+      <div className="cinema-window">
+        <div className="cinema-show">
+          <strong>Midnight at the Marigold</strong>
+          <span>Saturday · 7 pm · Screen 2</span>
+          <svg viewBox="0 0 300 26" fill="none" strokeWidth="2" aria-hidden>
+            <path d="M3 17Q148-8 297 17L296 23Q151 1 4 24Z" fill="var(--butter)"/>
+          </svg>
+          <div className="cinema-seats" role="group" aria-label="Choose two seats">
+            {rows.flatMap(row => Array.from({length: 6}, (_, col) => {
+              const id = row + (col+1);
+              return <button key={id} aria-label={"Seat " + id} aria-pressed={seats.includes(id)}
+                disabled={!yours || taken.includes(id)} data-taken={taken.includes(id)} onClick={() => select(id)}>
+                <span>{taken.includes(id) ? <X size={13}/> : id}</span>
+              </button>;
+            }))}
+          </div>
         </div>
+        <div className="cinema-stub"><span>Demo only</span><strong aria-live="polite">{seats.length === 2 ? seats.join(" + ") : seats.length ? seats[0] + " + pick one" : "Pick two seats"}</strong></div>
       </div>
-      <div className="cinema-stub"><span>Demo only</span><strong aria-live="polite">{seats.length === 2 ? seats.join(" + ") : seats.length ? seats[0] + " + pick one" : "Pick two seats"}</strong></div>
     </div>
-  </div>;
+    <footer>
+      <span>{yours ? "You have control" : "Bot has control"}</span>
+      {control === "done" ?
+        <Button onClick={() => { choose(["C3", "C4"]); setControl("bot"); }}><RotateCcw/> Replay</Button> :
+        <Button disabled={seats.length !== 2} onClick={() => setControl(yours ? "done" : "you")}>{yours ? "Hand back" : "Take control"}</Button>}
+      <Dialog.Close asChild><Button variant="outline">Close browser</Button></Dialog.Close>
+    </footer>
+  </Dialog.Content>;
 }
 
 const ideas = [

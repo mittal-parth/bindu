@@ -34,7 +34,7 @@ const bots = [
 const repository = "https://github.com/mittal-parth/bindu";
 
 const questions = [
-  ["What’s a Bindu bot?", "It’s an AI assistant with a job you choose. Make one bot for your inbox and another for weekend trips. Each has its own chat, instructions and schedule."],
+  ["What’s a Bindu bot?", "It’s an always-on personal assistant with a job you choose. Make one bot for your inbox and another for weekend trips. Each has its own chat, instructions and schedule."],
   ["How do I get started?", "Sign in, create a bot and give it a name. Type or dictate your first request. Try “Find a pottery class near me this weekend and check if there’s room for two.”"],
   ["Do I have to keep Bindu open?", "You can close the tab. Your bots keep working and scheduled tasks run when they’re due. Open the conversation to see what happened."],
   ["How do I give a bot a recurring job?", "Tell it what to do and when, like “Check the studio timetable every Friday morning.” Tap the bot’s name in chat to see or pause its schedules."],
@@ -131,7 +131,7 @@ function Meadow() {
           <span key={flights} className={flights ? "flying" : ""}><Plane /></span>
           {flights > 0 && <small key={`message-${flights}`}>{["Special delivery!", "Air mail!", "One more loop?"][(flights-1)%3]}</small>}
         </button>
-        <h1>Your always-on<br/>personal <Underline>assistant.</Underline></h1>
+        <h1>Your own little<br/>team of <Underline>bots.</Underline></h1>
         <p>Open source, fast alternative to Grok bot.</p>
         <div className="home-actions"><Start/><a className="how-link" href="#demo">Try the demo <ArrowDown size={17}/></a></div>
       </div>

@@ -2,12 +2,14 @@
 
 /** A self-contained inbox with the same decisions and avatars as signed-in chat. */
 import { useRef, useState, type CSSProperties } from "react";
-import { ArrowRight, ArrowUp, CalendarClock, ChevronDown, LayoutGrid, Menu, MessageCircle, Monitor, RotateCcw, X } from "lucide-react";
+import { ArrowRight, ArrowUp, CalendarClock, ChevronDown, LayoutGrid, Menu, Monitor, RotateCcw, X } from "lucide-react";
 import type { QuestionAnswer } from "@/lib/contracts";
 import { BotAvatar, suggestedAvatar } from "../bot-avatar";
 import { BotPortrait, Landscape } from "../bindu-art";
 import { ApprovalCard, QuestionCard } from "../chat-decisions";
 import { Switch } from "../ui/switch";
+import { Dialog } from "radix-ui";
+import { Button } from "../ui/button";
 import { Cinema } from "./examples";
 
 type Scenario = {
@@ -172,7 +174,7 @@ function Conversation({ scene, progress, update, next }: {
 }
 
 /** Keep each bot’s answers and schedules independent when switching threads. */
-export function Demo({ browser, showBrowser }: { browser: boolean; showBrowser: (open: boolean) => void }) {
+export function Demo() {
   const [version, reset] = useState(0);
   const [index, setIndex] = useState(0);
   const [threads, setThreads] = useState<Record<number, Progress>>({});
@@ -190,17 +192,13 @@ export function Demo({ browser, showBrowser }: { browser: boolean; showBrowser: 
   }
   return <section className="tour" id="demo" aria-label="Interactive Bindu demo">
     <h2>Take Bindu for a spin</h2>
-    <p>Try a morning brief in chat or take control of a bot’s browser. Everything here uses sample data.</p>
+    <p>Answer a bot in chat, or tap its name to see its screen and schedules.</p>
     <div className="tour-frame">
       <div className="tour-caption">
-        <div className="tour-views" role="group" aria-label="Demo view">
-          <button aria-pressed={!browser} onClick={() => showBrowser(false)}><MessageCircle size={17}/>Chat</button>
-          <button aria-pressed={browser} onClick={() => showBrowser(true)}><Monitor size={17}/>Browser</button>
-        </div>
-        <button onClick={() => { showBrowser(false); setThreads({}); select(0); reset(version + 1); }}><RotateCcw size={15}/> Reset</button>
+        <span>Interactive demo · Sample data</span>
+        <button onClick={() => { setThreads({}); select(0); reset(version + 1); }}><RotateCcw size={15}/> Reset</button>
       </div>
-      <div hidden={!browser}><Cinema key={version}/></div>
-      <div className="tour-window" hidden={browser} data-panel={panel} style={{ "--chat-avatar-color": avatar.color } as CSSProperties}>
+      <div className="tour-window" data-panel={panel} style={{ "--chat-avatar-color": avatar.color } as CSSProperties}>
         <div className="tour-list">
           <div className="tour-bar"><strong>Your bots</strong><button className="tour-mobile" aria-label="Close bot list" onClick={() => setPanel("chat")}><X size={19}/></button></div>
           {scenarios.map((item, i) => <button key={item.name} aria-pressed={index === i} aria-label={item.name} onClick={() => select(i)}>
@@ -213,24 +211,31 @@ export function Demo({ browser, showBrowser }: { browser: boolean; showBrowser: 
         <div className="tour-chat">
           <div className="tour-bar">
             <button className="tour-mobile" aria-label="Choose a bot" onClick={() => setPanel("list")}><Menu size={20}/></button>
-            <button className="bot-title" aria-label={scene.name + " schedules"} onClick={() => setPanel(details.current?.offsetWidth ? "chat" : "details")}>
+            <button className="bot-title" aria-label={scene.name + " details"} onClick={() => setPanel(details.current?.offsetWidth ? "chat" : "details")}>
               <BotAvatar avatar={avatar} size={29} followPointer={false}/>{scene.name}<ChevronDown size={15}/>
             </button>
           </div>
           <Conversation key={version + "-" + index} scene={scene} progress={progress} update={update} next={() => select((index+1) % scenarios.length)}/>
         </div>
-        <aside ref={details} aria-label="Example schedules" className="tour-details">
-          <button aria-label="Close example schedules" onClick={() => setPanel("chat")}><X size={19}/></button>
-          <BotPortrait><BotAvatar avatar={avatar} size={78}/></BotPortrait>
-          <strong>{scene.name}</strong>
-          <h4>Schedules</h4>
-          <p>Ask your bot in chat to create or edit schedules.</p>
-          <div className="tour-schedule">
-            <CalendarClock size={17}/>
-            <div>{scene.task}<span>{progress.paused ? "Paused" : scene.when}</span></div>
-            <Switch aria-label={scene.task} checked={!progress.paused} onCheckedChange={on => update({ paused: !on })}/>
-          </div>
-        </aside>
+        <Dialog.Root modal={false}>
+          <aside ref={details} aria-label="Bot details" className="tour-details">
+            <button aria-label="Close bot details" onClick={() => setPanel("chat")}><X size={19}/></button>
+            <BotPortrait><BotAvatar avatar={avatar} size={78}/></BotPortrait>
+            <strong>{scene.name}</strong>
+            <h4>Schedules</h4>
+            <p>Ask your bot in chat to create or edit schedules.</p>
+            <div className="tour-schedule">
+              <CalendarClock size={17}/>
+              <div>{scene.task}<span>{progress.paused ? "Paused" : scene.when}</span></div>
+              <Switch aria-label={scene.task} checked={!progress.paused} onCheckedChange={on => update({ paused: !on })}/>
+            </div>
+            <h4>Screen</h4>
+            <Dialog.Trigger asChild>
+              <Button variant="outline" className="w-full justify-start"><Monitor/> See bot’s screen</Button>
+            </Dialog.Trigger>
+          </aside>
+          <Cinema key={version + "-" + index} bot={scene.name}/>
+        </Dialog.Root>
       </div>
     </div>
   </section>;

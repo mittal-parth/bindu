@@ -62,14 +62,14 @@ function AppIcon({ id }: { id: App }) {
 }
 
 /** Small discoveries on the cards stay separate from the tour's simulated actions. */
-function Features({ showBrowser }: { showBrowser: (open: boolean) => void }) {
+function Features() {
   const [late, setLate] = useState(false);
   const [recall, setRecall] = useState(false);
   const [dictated, setDictated] = useState(false);
   return <section className="features home-section" id="features" aria-label="Bindu features">
     <h2>Leave it with Bindu</h2>
     <div className="bento">
-      <a className="crew" href="#demo" onClick={() => showBrowser(false)}>
+      <a className="crew" href="#demo">
         <ArrowDownRight/>
         <strong>Long-running tasks</strong><span>Ask for a shortlist of jobs. Your bot keeps searching after you close your laptop.</span>
         <div className="crew-stage" aria-hidden>
@@ -103,7 +103,7 @@ function Features({ showBrowser }: { showBrowser: (open: boolean) => void }) {
           {late ? "6 pm" : "8 am"}
         </span>
       </button>
-      <a className="browser-tile" href="#demo" onClick={() => showBrowser(true)}>
+      <a className="browser-tile" href="#demo">
         <ArrowDownRight/>
         <strong>Web search and browsing</strong><span>Search for showtimes and browse the seating plan. Step in to pick your seats.</span>
         <div aria-hidden className="search-scene">
@@ -160,6 +160,5 @@ function AppStories() {
 }
 
 export function ProductTour() {
-  const [browser, showBrowser] = useState(false);
-  return <><Features showBrowser={showBrowser}/><Demo browser={browser} showBrowser={showBrowser}/><AppStories/></>;
+  return <><Features/><Demo/><AppStories/></>;
 }

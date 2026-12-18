@@ -26,7 +26,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.bindu-home h1 { font-size: var(--text-home-hero); line-height: .98; }
+.bindu-home h1 { font-size: var(--text-hero); line-height: .98; }
 .bindu-home h2, .home-close p { font-size: var(--text-title); }
 .bindu-home h3 { font-size: clamp(2rem, 3.1vw, 3.5rem); }
 .bindu-home :is(h1,h2,h3) + p {
@@ -133,11 +133,11 @@
 .meadow-lead h1 + p { margin: var(--space-xl) auto 0; max-width: 47ch; text-wrap: balance; color: var(--color-body); }
 .meadow-lead .home-actions { justify-content: center; }
 .home-sun, .home-plane { position: absolute; }
-.home-sun { width: 9%; top: 9%; left: 8%; transform: rotate(-12deg); }
+.home-sun { width: 9%; top: 9%; left: 10%; transform: rotate(-12deg); }
 .home-sun .sun-face, .home-plane span, .home-plane svg { width: 100%; display: block; }
 .home-sun svg { display: none; }
 .home-sun:hover { transform: rotate(5deg); }
-.home-plane { width: 15%; top: 28%; right: 4%; }
+.home-plane { width: 17%; top: 31%; right: 6%; }
 .home-plane:hover { transform: rotate(-6deg); }
 .home-plane small {
   position: absolute;
@@ -362,7 +362,7 @@
   .home-sun { position: static; width: min(48%, 11svh); }
   .home-plane { position: relative; inset: auto; width: min(90%, 21svh); min-height: 44px; }
   .home-plane small { top: -28%; font-size: .75rem; }
-  .meadow-lead h1 { grid-column: 1 / -1; font-size: clamp(1.9rem, 10.1vw, 3.9rem); }
+  .meadow-lead h1 { grid-column: 1 / -1; font-size: clamp(2.5rem, 13vw, 4.5rem); }
   .meadow-lead h1 + p { grid-column: 1 / -1; margin: 0; text-wrap: balance; }
   .home-actions { grid-column: 1 / -1; gap: .875rem; margin-top: 0; flex-wrap: wrap; }
   .home-start { min-height: 50px; padding: var(--space-sm) 1.1rem; font-size: 1rem; gap: .5rem; }

@@ -103,7 +103,7 @@
   --space-2xl: 3rem;
   --space-3xl: 4rem;
   --space-section: clamp(4.5rem, 9vw, 9rem);
-  --text-home-hero: clamp(2.75rem, 6.25vw, 6.25rem);
+  --text-hero: clamp(3.1rem, 7.15vw, 7.5rem);
   --text-title: clamp(2.25rem, 4.75vw, 5rem);
   --radius-pill: 100rem;
   --dur-change: 260ms;
