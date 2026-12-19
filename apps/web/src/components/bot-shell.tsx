@@ -17,6 +17,7 @@ import { useSwipeable } from "react-swipeable";
 import { useWebHaptics } from "web-haptics/react";
 import { ConnectionPanel } from "./connection-panel";
 import { disablePush, prepareApp } from "./notifications";
+import { firstVisit, Welcome } from "./welcome";
 import { SettingsDialog } from "./settings-dialog";
 import { Chat } from "./chat";
 import { ThemeToggle } from "./theme-toggle";
@@ -40,6 +41,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   }, queryClient);
   const error = !bots && listError ? message(listError) : undefined;
   const [modal, setModal] = useState<"new" | Bot | null>(null);
+  const [visit, setVisit] = useState(() => firstVisit(account.id));
   const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     // Push is optional. Keep chat available if service workers are disabled.
@@ -120,10 +122,20 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     setModal(null);
   }
 
+  // Wait for the account's bot list before deciding whether to introduce the app.
+  if (atBotList && !bots && !error) return <main role="status" className="chat-loading grid min-h-svh place-items-center text-sm text-muted-foreground">Loading your bots…</main>;
+  if (visit && atBotList && bots && (!bots.length || visit.installed)) {
+    return <Welcome api={api} installed={visit.installed} empty={!bots.length} onFinish={create => {
+      try { localStorage.setItem(visit.key, "done"); } catch { /* Storage is optional. */ }
+      setVisit(null);
+      if (create) setModal("new");
+    }} />;
+  }
+
   const displayName = account.name || account.label;
   const initial = displayName[0]?.toUpperCase();
   const profile = (mobile: boolean) => (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={open => { if (open) void trigger("selection"); }}>
       <DropdownMenuTrigger asChild>
         <Button aria-label="Profile" variant="ghost" className={mobile ? "size-11 rounded-full bg-secondary p-0 md:hidden" : "hidden h-11 min-w-0 flex-1 justify-start gap-2.5 rounded-full px-1 md:flex"}>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full md:bg-sidebar-accent">{initial}</span>
@@ -227,10 +239,10 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
         </div>}
         <Landscape className="mx-auto mt-auto w-full max-w-80 shrink-0" />
       </div>
-      <div className="flex items-center gap-2 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:mx-3 md:px-0">
-        <div className="flex min-w-0 flex-1 md:hidden">{search}</div>
+      <div className="mobile-dock flex shrink-0 items-center gap-3 p-3 md:mx-3 md:gap-2 md:px-0">
         {profile(false)}
         <ConnectionPanel api={api} />
+        <div className="flex min-w-0 flex-1 md:hidden">{search}</div>
       </div>
     </nav>
     <section className={cn("flex min-w-0 flex-1 flex-col", sidebar && "max-md:invisible")}>

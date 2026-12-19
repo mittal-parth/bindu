@@ -12,6 +12,7 @@
   --space-sm: 0.75rem;
   --space-md: 1rem;
   --space-lg: 1.5rem;
+  --space-dock: clamp(1.25rem, 7vw, 1.875rem);
   --text-chat: 0.9375rem;
   --text-greeting: clamp(1.65rem, 2.6vw, 2.125rem);
   --radius-compose: 1.875rem;
@@ -66,18 +67,17 @@
   --bubble: oklch(96.5% 0.009 92);
   --artwork: url("/art/doodle.webp");
   --radius-bubble: 1.5rem;
-  --composer-shadow: 0 3px 0 var(--ink);
+  --composer-shadow: none;
 }
 
 :root.dark[data-style="doodle"] {
   --print: oklch(78% 0.11 266);
   --wash: oklch(16% 0.006 305);
   --bubble: oklch(26% 0.012 305);
-  --composer-shadow: 0 3px 0 var(--ink-soft);
 }
 
 /* Doodle illustrations use a fixed set of pencil colors on light paper, even in dark mode. */
-.bindu-home {
+.bindu-home, .welcome {
   --color-page: oklch(98.9% 0.011 92);
   --color-sheet: oklch(99.8% 0.003 87);
   --color-pen: oklch(20% 0.012 265);

@@ -1,5 +1,14 @@
 [
   {
+    "date": "2026-12-19",
+    "macrostructure": "Letter",
+    "theme": "Doodle",
+    "nav": "N9",
+    "footer": "Ft6",
+    "enrichment": "E4 Example chat",
+    "brief": "Welcome first-time users with illustrated bot jobs and optional device setup"
+  },
+  {
     "date": "2026-12-18",
     "macrostructure": "Bento Grid",
     "theme": "Hum",

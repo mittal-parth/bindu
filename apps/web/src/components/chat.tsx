@@ -40,9 +40,10 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
   const [screenOpen, setScreenOpen] = useState<boolean | BotScreen>(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const selectReply = useCallback((quote?: ReplyQuote) => {
+    if (quote) void trigger("selection");
     setReply(quote);
     promptRef.current?.focus();
-  }, []);
+  }, [trigger]);
   const [dictating, setDictating] = useState(false);
   const selection = useRef([0, 0]);
   const finishDictation = useCallback((text?: string, error?: string) => {
@@ -121,13 +122,13 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
       {history.olderError && <Button className="absolute left-1/2 top-16 -translate-x-1/2" variant="outline" onClick={history.loadOlder}>Retry loading earlier messages</Button>}
       <ConversationScrollButton aria-label="Scroll to latest message" />
     </Conversation>
-    <div className="mx-auto w-full max-w-4xl shrink-0 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-6">
+    <div className="mobile-dock mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-6">
       {(error || history.error) && <p role="alert" className="mb-2 text-sm text-destructive">{error || history.error?.message}</p>}
       {reply && <div role="region" aria-label="Replying to" className="mx-2 mb-2 flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-2">
         <ReplyPreview quote={reply} botName={bot.name} />
         <Button type="button" size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => selectReply()}><X /></Button>
       </div>}
-      <form onSubmit={send} className="composer flex flex-wrap items-end gap-1 border bg-card p-1.5">
+      <form onSubmit={send} className="composer flex flex-wrap items-end gap-0 border bg-card p-[3px] md:gap-1 md:p-1.5">
         {files.length > 0 && <div className="flex w-full gap-2 overflow-x-auto p-1">
           {files.map((file,index) => <div key={index} className="relative shrink-0">
             <ImagePreview file={file} />
@@ -140,23 +141,26 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
           if (event.target.files) attach(event.target.files);
           event.target.value = "";
         }} />
-        {!dictating && <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full bg-muted" aria-label="Attach images"
-          title="Attach up to 10 images, 5 MB each" disabled={pending || files.length >= limits.count} onClick={() => picker.current?.click()}><PenIcon name="clip" className="size-5" /></Button>}
-        <Textarea ref={promptRef} readOnly={pending || dictating} onPaste={event => {
+        {!dictating && <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full border-4 bg-muted" aria-label="Attach images"
+          title="Attach up to 10 images, 5 MB each" disabled={pending || files.length >= limits.count} onClick={() => {
+            void trigger("selection");
+            picker.current?.click();
+          }}><PenIcon name="plus" className="size-5" /></Button>}
+        <Textarea rows={1} ref={promptRef} readOnly={pending || dictating} onPaste={event => {
           if (event.clipboardData.files.length) { event.preventDefault(); attach(event.clipboardData.files); }
-        }} aria-label="Message" maxLength={20000} placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
+        }} aria-label="Message" maxLength={20000} placeholder={`Ask ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1 md:px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
           if (event.key === "Escape" && reply && !event.nativeEvent.isComposing) selectReply();
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
         {dictating ? <Dictation api={api} botId={bot.id} onFinish={finishDictation} /> :
-          <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full" disabled={pending}
+          <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full border-4 bg-muted" disabled={pending}
             aria-label="Start dictation" title="Dictate up to 30 seconds" onClick={() => {
               const input = promptRef.current!;
               selection.current = [input.selectionStart, input.selectionEnd];
               setError(undefined);
               setDictating(true);
             }}><PenIcon name="mic" className="size-5" /></Button>}
-        <Button aria-label="Send message" type="submit" size="icon-lg" className="size-11 rounded-full" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
+        <Button aria-label="Send message" type="submit" size="icon-lg" className="size-11 rounded-full border-4" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
       </form>
     </div>
   </section>

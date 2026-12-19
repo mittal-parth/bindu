@@ -1,48 +1,60 @@
 "use client";
 /** Keep each sign-in method behind its configured auth mode. */
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
+import { useFormStatus } from "react-dom";
 import { useActionState } from "react";
 import { signInFixture, signInWithGoogle, signInWithPassword } from "@/app/auth/actions";
 import type { AuthMode } from "@/lib/supabase/gate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ThemeToggle } from "./theme-toggle";
-import { Landscape } from "./bindu-art";
-import { BotAvatar } from "./bot-avatar";
+import { PenUnderline } from "./bindu-art";
+import { Doodle, Hills, PencilDefs } from "./home/art";
+import { followPointer } from "./home/motion";
+import "./welcome.css";
 
 export function SignIn({ mode, notice, passwordTestEnabled }: { mode: AuthMode; notice?: string; passwordTestEnabled: boolean }) {
-  return <main className="flex min-h-svh flex-col items-center justify-center px-4 py-16">
-    <Link href="/" className="absolute top-4 left-4 flex min-h-11 items-center gap-2 px-2 text-sm hover:underline"><ArrowLeft size={16} /> Back home</Link>
-    <div className="absolute top-4 right-4"><ThemeToggle /></div>
-    <div className="flex w-full max-w-sm flex-col items-center">
-      <div aria-hidden className="flex items-end justify-center gap-2">
-        <BotAvatar avatar={{ shape: "cat", color: "#8b5cf6" }} size={64} />
-        <span className="bindu-mark size-28 bg-[url('/bindu.svg')] bg-contain bg-no-repeat" />
-        <BotAvatar avatar={{ shape: "barbell", color: "#1f7cf2" }} size={64} />
-      </div>
-      <h1 className="greeting mt-5">Bindu</h1>
-      <p className="mt-3 text-center text-[15px] text-muted-foreground">Your personal assistant. Here, even when you’re away.</p>
+  return <main className="welcome">
+    <header>
+      <Link href="/" className="flex min-h-11 items-center gap-2 text-sm font-medium hover:underline"><ArrowLeft size={17} /> Back home</Link>
+      <ThemeToggle />
+    </header>
+    <div className="welcome-note">
+      <span aria-hidden className="bindu-mark mx-auto block size-24 bg-[url('/bindu.svg')] bg-contain bg-no-repeat" />
+      <h1>Welcome to <PenUnderline>Bindu</PenUnderline></h1>
+      <p>Sign in to meet your team of bots.</p>
       {notice && <p role="alert" className="mt-4 text-sm text-destructive">{notice}</p>}
-      {mode === "oauth" && <form className="mt-8 w-full" action={signInWithGoogle}><Button type="submit" variant="outline" className="h-11 w-full rounded-full">Sign in with Google</Button></form>}
+      {mode === "oauth" && <form action={signInWithGoogle}><GoogleSignIn /></form>}
       {(mode === "development" || passwordTestEnabled) && <PasswordSignIn />}
-      {mode === "fixture" && <form action={signInFixture} className="mt-8 grid w-full gap-3">
-        <p className="text-center text-xs text-muted-foreground">Demo mode · local test accounts</p>
-        <Button name="user" value="alice" type="submit" className="h-11 rounded-full">Continue as Alice</Button>
-        <Button name="user" value="bob" type="submit" className="h-11 rounded-full" variant="outline">Continue as Bob</Button>
+      {mode === "fixture" && <form action={signInFixture}>
+        <Button name="user" value="alice" type="submit">Continue as Alice <ArrowRight /></Button>
+        <Button name="user" value="bob" type="submit" variant="outline">Continue as Bob</Button>
+        <p className="text-xs text-muted-foreground">Demo mode · local test accounts</p>
       </form>}
     </div>
-    <Landscape className="landing-art fixed inset-x-0 bottom-0 mx-auto w-full max-w-lg" />
+    <div className="welcome-field" aria-hidden>
+      <PencilDefs />
+      <Hills />
+      {(["mango", "marigold", "summit"] as const).map(bot =>
+        <span key={bot} ref={followPointer}><Doodle bot={bot} working /></span>)}
+    </div>
   </main>;
 }
+
+function GoogleSignIn() {
+  const { pending } = useFormStatus();
+  return <Button type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in with Google"} <ArrowRight /></Button>;
+}
+
 function PasswordSignIn() {
   const [state, action, pending] = useActionState(signInWithPassword, { error: "" });
-  return <form action={action} className="mt-8 grid w-full gap-3">
-    <label className="text-sm text-muted-foreground" htmlFor="email">Email</label>
+  return <form action={action} className="text-left">
+    <label className="text-sm text-muted-foreground" htmlFor="email">Email address</label>
     <Input id="email" name="email" type="email" autoComplete="username" required />
     <label className="text-sm text-muted-foreground" htmlFor="password">Password</label>
     <Input id="password" name="password" type="password" autoComplete="current-password" required />
     {state.error && <p className="text-sm text-destructive" role="alert">{state.error}</p>}
-    <Button type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</Button>
+    <Button type="submit" className="mt-2" disabled={pending}>{pending ? "Signing in…" : "Sign in"} <ArrowRight /></Button>
   </form>;
 }
