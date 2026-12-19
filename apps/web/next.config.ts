@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
+import { randomUUID } from "node:crypto";
 
 const nextConfig: NextConfig = {
+  // Next inlines the same public release identifier in the browser and server bundles.
+  env: { BINDU_WEB_BUILD: randomUUID() },
   async headers() {
     return [{ source: "/sw.js", headers: [
       { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },

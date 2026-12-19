@@ -128,7 +128,8 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
         <ReplyPreview quote={reply} botName={bot.name} />
         <Button type="button" size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => selectReply()}><X /></Button>
       </div>}
-      <form onSubmit={send} className="composer flex flex-wrap items-end gap-0 border bg-card p-[3px] md:gap-1 md:p-1.5">
+      <form onSubmit={send} data-unsent={!!(prompt || files.length || reply || dictating || pending)}
+        className="composer flex flex-wrap items-end gap-0 border bg-card p-[3px] md:gap-1 md:p-1.5">
         {files.length > 0 && <div className="flex w-full gap-2 overflow-x-auto p-1">
           {files.map((file,index) => <div key={index} className="relative shrink-0">
             <ImagePreview file={file} />
