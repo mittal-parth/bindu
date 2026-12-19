@@ -264,6 +264,27 @@ test("the illustrated bento leads to eight local app workflows", async ({ page }
   expect(requests).toEqual([]);
 });
 
+test("the illustrated tour plays once and can be paused, resumed and replayed", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.route("**/api/bindu/bots", route => route.fulfill({ json: [] }));
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: "Continue as Alice" }).click();
+  const tour = page.getByRole("group", { name: "Explore Bindu" });
+  const active = tour.getByRole("button", { pressed: true });
+  await expect(active).toHaveText("Create");
+  await tour.getByRole("button", { name: "Pause tour" }).click();
+  await expect(page.locator(".story-name")).toHaveCSS("animation-play-state", "paused");
+  await tour.getByRole("button", { name: "Play tour" }).click();
+  await expect(page.locator(".story-name")).toHaveCSS("animation-play-state", "running");
+  // Speed up the playback clock while exercising real animation end events.
+  for (const next of ["Schedule", "Browse", "Apps", "Replay tour"]) {
+    await active.evaluate(button => button.getAnimations({ subtree: true }).forEach(a => a.updatePlaybackRate(12)));
+    if (next === "Replay tour") await tour.getByRole("button", { name: next }).click();
+    else await expect(active).toHaveText(next);
+  }
+  await expect(active).toHaveText("Create");
+});
+
 test("first sign-in shows a skippable example and device setup once per account", async ({ page }) => {
   await page.route("**/api/bindu/bots", route => route.fulfill({ json: [] }));
   await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "iPhone" }));
@@ -280,10 +301,21 @@ test("first sign-in shows a skippable example and device setup once per account"
   await page.goto("/sign-in");
   await checkWidths();
   await page.getByRole("button", {name:"Continue as Alice"}).click();
-  await page.getByRole("button", {name:"Travel"}).click();
+  await expect(page.getByRole("heading", {name:"Create a bot"})).toBeVisible();
+  await expect(page.getByText(/Pip, help me find/)).toBeVisible();
+  await page.getByRole("button", {name:"Browse", exact:true}).click();
+  await expect(page.getByRole("button", {name:"Pause tour"})).toHaveCount(0);
   await expect(page.getByText(/How about Mysuru/)).toBeVisible();
   await checkWidths();
+  await page.getByRole("button", {name:"Apps", exact:true}).click();
+  await expect(page.getByText(/Add them to Sheets/)).toBeVisible();
+  await expect.poll(() => page.locator(".story-art img").evaluateAll(images =>
+    images.filter(image => (image as HTMLImageElement).naturalWidth > 0).length)).toBe(2);
   await page.getByRole("button", {name:"Continue", exact:true}).click();
+  await expect(page.getByText(/For the best experience/)).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByText("Tap Share in your browser")).toBeVisible();
+  await expect(page.getByText(/Safari/)).toHaveCount(0);
   await expect(page.getByText("Add to Home Screen", {exact:true})).toBeVisible();
   await expect(page.getByRole("button", {name:"Turn on notifications"})).toHaveCount(0);
   await checkWidths();

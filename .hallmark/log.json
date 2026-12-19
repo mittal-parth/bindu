@@ -1,12 +1,12 @@
 [
   {
     "date": "2026-12-19",
-    "macrostructure": "Letter",
+    "macrostructure": "Narrative Workflow",
     "theme": "Doodle",
     "nav": "N9",
     "footer": "Ft6",
-    "enrichment": "E4 Example chat",
-    "brief": "Welcome first-time users with illustrated bot jobs and optional device setup"
+    "enrichment": "E6 Animated tour",
+    "brief": "Introduce bot creation, scheduled work, browsing, memory and app approvals before a device-specific install guide"
   },
   {
     "date": "2026-12-18",

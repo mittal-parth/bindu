@@ -1,6 +1,6 @@
-/* Hallmark · macrostructure: Letter · tone: playful · anchor hue: sunflower
+/* Hallmark · macrostructure: Narrative Workflow · tone: playful · anchor hue: sunflower
  * Hallmark · pre-emit critique: P5 H4 E4 S5 R5 V4
- * Doodle · N9 edge-aligned · Ft6 letter close · E4 example chat
+ * Doodle · N9 edge-aligned · Ft6 letter close · E6 animated tour
  * First-time bot owners getting to a first chat. */
 .welcome {
   min-height: 100dvh;
@@ -97,39 +97,10 @@
   @keyframes welcome-blink { 0%, 4%, 100% { transform: scaleY(1); } 2% { transform: scaleY(.08); } }
 }
 
-.welcome-post {
-  display: flex;
-  justify-content: center;
-  margin-bottom: var(--space-md);
-}
-.welcome-post .doodle { width: 7rem; }
-.welcome-post .sky-plane { width: 6rem; align-self: flex-start; }
-.dark .welcome-post .sky-plane { --pencil: var(--ink); }
-.welcome-examples {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-sm);
-  margin-block: var(--space-lg);
-}
-.welcome-examples button {
-  width: min(30%, 7rem);
-  font-size: .875rem;
-  font-weight: 600;
-  color: var(--ink-soft);
-  transition: transform var(--dur-short) var(--ease-out);
-}
-.welcome-examples button[aria-pressed="true"] {
-  color: var(--ink);
-  text-decoration: underline var(--print) 2px;
-  text-underline-offset: 5px;
-}
-/* Keep all examples in one cell so changing jobs never moves the controls. */
-.welcome-exchange > div { grid-area: 1 / 1; }
 .welcome-exchange {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 24rem;
-  margin: 0 auto var(--space-lg);
+  max-width: 25rem;
+  min-height: 9rem;
+  margin: var(--space-lg) auto;
   text-align: left;
   font-size: var(--text-chat);
 }
@@ -149,25 +120,199 @@
   background: var(--color-sky);
   color: var(--color-pen);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .welcome-exchange .active-example p { animation: note-in var(--dur-change) var(--ease-out) backwards; }
-  .welcome-exchange .active-example p + p { animation-delay: 320ms; }
-  @keyframes note-in { from { opacity: 0; transform: translateY(.5rem); } }
-  @media (hover: hover) {
-    .welcome-examples button:hover { transform: translateY(-4px); }
+
+.story-tour, .device-setup { width: min(100%, 28rem); }
+.story-tour { display: grid; justify-items: center; }
+.story-tour h1, .device-setup h1 { font-size: clamp(1.875rem, 9vw, 3.25rem); }
+.story-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 100%;
+  margin-bottom: var(--space-md);
+}
+.story-controls button[aria-pressed] {
+  flex: 1;
+  height: 44px;
+  color: var(--ink-soft);
+  font-size: .875rem;
+  font-weight: 600;
+}
+.story-controls button[aria-pressed=true] { color: var(--ink); }
+.story-controls span {
+  display: block;
+  border-radius: var(--radius-pill);
+  height: .25rem;
+  background: var(--border);
+  margin-top: var(--space-xs);
+}
+.story-controls span span { transform-origin: left; background: var(--print); }
+.story-art {
+  position: relative;
+  width: min(100%, 48vh);
+  --sky: var(--color-sky);
+  margin-bottom: var(--space-lg);
+}
+.story-art[data-scene="Apps"] { --sky: var(--color-pink); }
+.story-art[data-scene="Browse"] { --sky: var(--lemon); }
+.story-art[data-scene="Create"] { container-type: inline-size; --sky: var(--lemon); }
+.story-sky { width: 100%; stroke: var(--pencil); stroke-linecap: round; stroke-linejoin: round; }
+.story-art .pencil-defs { position: absolute; }
+.story-art .doodle { position: absolute; width: 44%; left: 28%; bottom: 9%; }
+.story-faces .doodle {
+  width: 26%;
+  bottom: 20%;
+  left: 9%;
+  rotate: -9deg;
+}
+.story-faces .doodle:nth-child(2) { left: 65%; rotate: 9deg; }
+.story-faces .doodle:last-of-type { width: 36%; left: 32%; bottom: 13%; rotate: none; }
+.story-name {
+  position: absolute;
+  left: 39%;
+  width: 22%;
+  bottom: 10%;
+  rotate: -5deg;
+  font: 650 6cqi/1.3 var(--font-display);
+  text-align: center;
+  color: var(--pencil);
+  background: var(--color-sheet);
+  border: .65cqi solid;
+  border-radius: 1.5cqi;
+  box-shadow: 0 .65cqi var(--pencil);
+}
+.story-art .sky-plane { width: 43%; position: absolute; top: 3%; left: 30%; }
+.story-art img {
+  position: absolute;
+  width: 17%;
+  top: 35%;
+  left: 13%;
+  padding: 2.6%;
+  background: var(--color-sheet);
+  border: 2px solid var(--pencil);
+  border-radius: 28%;
+  rotate: -12deg;
+  box-shadow: 0 3px var(--pencil);
+}
+.story-art img + img { left: auto; right: 14%; rotate: 10deg; }
+/* Size every scene to the longest example so the controls stay put. */
+.story-copy { width: 100%; display: grid; }
+.story-copy > div { grid-area: 1 / 1; }
+.setup-intro h1 + p { text-wrap: balance; }
+.welcome-post {
+  display: flex;
+  justify-content: center;
+  align-items: start;
+  margin-bottom: var(--space-md);
+}
+.welcome-post .doodle { width: 7rem; }
+.welcome-post .sky-plane { width: 6rem; }
+.dark .welcome-post .sky-plane { --pencil: var(--ink); }
+.setup-actions { max-width: 23rem; margin: var(--space-xl) auto 0; }
+.setup-actions .next-step { width: 100%; margin-top: var(--space-sm); }
+.setup-actions .install-steps { margin-bottom: var(--space-md); }
+.setup-actions li { position: relative; }
+.setup-actions li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 1.25rem;
+  top: calc(50% + 1.25rem);
+  height: calc(50% + 1.25rem);
+  border-left: 2px dashed var(--input);
+  z-index: 0;
+}
+.setup-actions li > span { z-index: 1; color: var(--pencil); background: var(--color-sky); rotate: -6deg; }
+.setup-actions li:nth-child(2) > span { background: var(--lemon); rotate: 6deg; }
+.setup-actions li:nth-child(3) > span { background: var(--color-pink); }
+.setup-actions li strong { font-size: 1rem; }
+@media (width >= 56rem) {
+  .story-tour, .device-setup {
+    display: grid;
+    width: min(92%, 64rem);
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+    gap: 0 6%;
+    align-items: center;
+    text-align: left;
   }
-  .welcome-examples button:active { transform: scale(.97); }
+  .story-tour .story-art { grid-area: 1 / 1 / 4; width: 100%; margin: 0; }
+  .story-controls { grid-column: 2; margin-bottom: var(--space-xl); }
+  .story-copy h1 + p, .setup-intro h1 + p { margin-inline: 0; }
+  .welcome-exchange { margin-inline: 0; }
+  .story-tour .next-step { justify-self: start; }
+  .setup-intro .welcome-post { justify-content: start; }
+  .welcome-post .doodle { width: 10rem; }
+  .welcome-post .sky-plane { width: 9rem; }
+  .setup-actions { margin-block: 0; width: 100%; }
+  .setup-actions .install-steps { gap: var(--space-xl); margin-bottom: var(--space-lg); }
+  .setup-actions li:not(:last-child)::after { height: calc(50% + var(--space-xl)); }
+}
+@media (width < 56rem) and (height < 880px) {
+  .story-art { width: min(100%, 40vh); margin-bottom: var(--space-md); }
+  .story-tour { padding-top: 0; }
+  .welcome-exchange { margin-block: var(--space-sm); min-height: 0; }
+}
+@media (height < 46rem) {
+  .welcome > header { padding-block: var(--space-xs); }
+  .welcome-note { padding-block: var(--space-xs) var(--space-md); }
+  .welcome-note > .bindu-mark { width: 4rem; height: 4rem; }
+  .welcome-field { margin-top: auto; }
+  .story-controls { margin-bottom: 0; }
+  .story-art { width: min(100%, 29vh); margin-bottom: var(--space-xs); }
+  .story-copy h1 + p, .setup-intro h1 + p { margin-top: var(--space-md); font-size: .875rem; }
+  .welcome-exchange p { padding-block: var(--space-xs); font-size: .875rem; }
+  .welcome-post .doodle, .welcome-post .sky-plane { width: 4rem; }
+  .welcome-post { margin-bottom: var(--space-xs); }
+  .setup-actions { margin-top: var(--space-md); }
+  .setup-actions li strong { font-size: .9375rem; }
+}
+@media (width < 24rem) {
+  .story-controls { gap: var(--space-xs); }
+  .story-controls button[aria-pressed] { font-size: .8125rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .story-controls span span { animation: story-progress 7s linear both; }
+  .story-clouds { animation: drift-cloud 7s linear both; }
+  .story-sun { animation: sunrise 2s var(--ease-out) backwards; }
+  .story-clock { transform-origin: 87px 123px; animation: ring-clock .35s var(--ease-in-out) 1.4s 3; }
+  .minute-hand { transform-origin: 87px 123px; animation: turn-hand 1.4s var(--ease-in-out); }
+  .story-art img { animation: collect-app 1.2s var(--ease-out) .35s backwards; }
+  .story-art img + img { animation-delay: 1.35s; }
+  .story-art .doodle { animation: note-in .6s var(--ease-out) backwards; }
+  .story-faces .doodle:nth-child(2) { animation-delay: .18s; }
+  .story-faces .doodle:last-of-type { animation: meet-pip .75s var(--ease-out) .36s backwards; }
+  .story-name { animation: note-in .45s var(--ease-out) .9s backwards; }
+  .story-sparks { transform-origin: 200px 60px; animation: meet-pip .65s var(--ease-out) .9s backwards; }
+  .current-story .welcome-exchange p { animation: note-in .4s var(--ease-out) .25s backwards; }
+  .current-story .welcome-exchange p + p { animation-delay: 2s; }
+  .setup-actions li { animation: note-in .48s var(--ease-out) backwards; }
+  .setup-actions li:nth-child(2) { animation-delay: .16s; }
+  .setup-actions li:nth-child(3) { animation-delay: .32s; }
+  .welcome .flight-trace { stroke-dasharray: 1; animation: draw-trail 2.4s var(--ease-in-out) both; }
+  .welcome .paper-plane {
+    offset-path: var(--route);
+    offset-anchor: 165px 48px;
+    offset-rotate: 0deg;
+    animation: fly-in 2.4s var(--ease-in-out) both;
+  }
+  .welcome .story-tour:is([data-playback=paused], [data-playback=ended]) * { animation-play-state: paused; }
+  @media (hover: hover) {
+    .story-controls button:hover { color: var(--print); }
+  }
+  @keyframes story-progress { from { transform: scaleX(0); } }
+  @keyframes meet-pip {
+    from { opacity: 0; transform: scale(.55); }
+    65% { transform: scale(1.08); }
+  }
+  @keyframes drift-cloud { from { transform: translateX(-12px); } to { transform: translateX(15px); } }
+  @keyframes note-in { from { opacity: 0; transform: translateY(.65rem); } }
+  @keyframes sunrise { from { transform: translateY(70px); } }
+  @keyframes turn-hand { from { transform: rotate(-360deg); } }
+  @keyframes ring-clock { 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+  @keyframes collect-app { from { transform: translateY(3rem) scale(.45); opacity: 0; } }
+  @keyframes draw-trail { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes fly-in { from { offset-distance: 0%; } to { offset-distance: 100%; } }
 }
 @media (prefers-reduced-motion: reduce) {
   .welcome button { transition: none; }
-}
-
-@media (height < 42rem) {
-  .welcome > header { padding-block: var(--space-xs); }
-  .welcome-note { padding-block: var(--space-xs) var(--space-md); }
-  .welcome-examples { margin-block: var(--space-sm) var(--space-md); }
-  .welcome-exchange { margin-bottom: var(--space-sm); }
-  .welcome-exchange p { padding-block: var(--space-xs); }
-  .welcome-field { margin-top: auto; }
-  .welcome-note > .bindu-mark { width: 4rem; height: 4rem; }
 }
