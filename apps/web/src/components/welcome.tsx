@@ -21,7 +21,7 @@ const stories = [
     detail: "Your bot remembers your preferences as it browses. You can watch or take over.",
     ask: "Find a weekend trip from Bengaluru.", reply: "You prefer trains. How about Mysuru?" },
   { name: "Apps", title: "Connect your", emphasis: "apps", bot: "mango",
-    detail: "Connect Gmail and Sheets. Your bot can find receipts and ask before updating your sheet.",
+    detail: "Choose from 150+ apps to give your bot access to your favorite tools.",
     ask: "Log the receipts from my trip.", reply: "I found two in Gmail. Add them to Sheets?" },
 ] as const;
 

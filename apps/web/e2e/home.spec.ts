@@ -308,6 +308,7 @@ test("first sign-in shows a skippable example and device setup once per account"
   await expect(page.getByText(/How about Mysuru/)).toBeVisible();
   await checkWidths();
   await page.getByRole("button", {name:"Apps", exact:true}).click();
+  await expect(page.getByText(/Choose from 150\+ apps/)).toBeVisible();
   await expect(page.getByText(/Add them to Sheets/)).toBeVisible();
   await expect.poll(() => page.locator(".story-art img").evaluateAll(images =>
     images.filter(image => (image as HTMLImageElement).naturalWidth > 0).length)).toBe(2);
