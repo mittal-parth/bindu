@@ -1,5 +1,14 @@
 [
   {
+    "date": "2026-12-19",
+    "macrostructure": "Narrative Workflow",
+    "theme": "Doodle",
+    "nav": "N9",
+    "footer": "Ft6",
+    "enrichment": "E6 Animated tour",
+    "brief": "Introduce bot creation, scheduled work, browsing, memory and app approvals before a device-specific install guide"
+  },
+  {
     "date": "2026-12-18",
     "macrostructure": "Bento Grid",
     "theme": "Hum",

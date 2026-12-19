@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-14",
-  "scope": "Chat workspace",
+  "date": "2026-12-19",
+  "scope": "Sign-in, onboarding and chat",
   "framework": "Next.js 16 App Router, React 19, Tailwind 4",
-  "fonts": "System sans and monospace",
-  "palette": "Neutral OKLCH light and dark themes",
+  "fonts": "DM Sans and Fraunces",
+  "palette": "Doodle OKLCH light and dark themes",
   "spacing": "Tailwind 4px scale",
-  "motion": "CSS, Radix, open-bot-avatar"
+  "motion": "CSS, Radix, open-bot-avatar, web-haptics"
 }
