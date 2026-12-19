@@ -1,11 +1,14 @@
 "use client";
 /** Every run subscribes from its own cursor. Reconnect never resends the prompt. */
+import { useQueryClient } from "@tanstack/react-query";
+import { saveRunEvents } from "./use-chat-history";
 import { useEffect, useState } from "react";
 import { type ApiClient, ApiError, mergeEvents, readEvents, runPath } from "./api";
 import type { ChatRun, RunEvent, RunStatus } from "./contracts";
 export const terminalStatuses = new Set<RunStatus>(["completed", "failed", "cancelled", "interrupted"]);
 export function useRunEvents(api: ApiClient, run: ChatRun) {
-  // Keep the opening cursor when later index polls replace the run's metadata.
+  const client = useQueryClient();
+  // Subscribe from the cached cursor once per mount, even while history grows at either end.
   const [snapshot] = useState(() => ({
     cursor: run.events?.at(-1)?.id ?? 0,
     complete: !!run.events && terminalStatuses.has(run.status),
@@ -16,6 +19,7 @@ export function useRunEvents(api: ApiClient, run: ChatRun) {
   useEffect(() => {
     if (snapshot.complete) return;
     const controller = new AbortController();
+    const received: RunEvent[] = [];
     let cursor = snapshot.cursor;
     let failures = 0;
     let terminal = false;
@@ -45,6 +49,7 @@ export function useRunEvents(api: ApiClient, run: ChatRun) {
             if (event.runId !== run.id) throw new Error("Event belongs to another run.");
             if (event.id <= cursor) continue;
             cursor = event.id;
+            received.push(event);
             failures = 0;
             setEvents((previous) => mergeEvents(previous, [event]));
             // Browser artifacts and late state updates may be written after a
@@ -64,7 +69,11 @@ export function useRunEvents(api: ApiClient, run: ChatRun) {
       }
     }
     void listen();
-    return () => { controller.abort(); clearTimeout(retryTimer); };
-  }, [api, run.id, run.botId, snapshot]);
+    return () => {
+      controller.abort();
+      clearTimeout(retryTimer);
+      saveRunEvents(client, run.botId, run.id, received);
+    };
+  }, [api, client, run.id, run.botId, snapshot]);
   return { events, connection, failure };
 }

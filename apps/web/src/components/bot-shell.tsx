@@ -7,6 +7,7 @@ import { Menu, Search, Plus, Pencil, LogOut, Settings } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot } from "@/lib/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { signOut } from "@/app/auth/actions";
 import { EmptyInboxArt, Landscape } from "./bindu-art";
 import { AvatarPicker, BotAvatar, suggestedAvatar } from "./bot-avatar";
@@ -27,6 +28,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { cn } from "@/lib/utils";
 
 export function BotShell({ account, clientAuth }: { account: Account; clientAuth: ClientAuth }) {
+  // One in-memory cache per authenticated shell. Navigation keeps the shell mounted.
+  const [queryClient] = useState(() => new QueryClient());
   const api = useMemo(() => createApi(clientAuth), [clientAuth]);
   const [bots, setBots] = useState<Bot[]>();
   const [error, setError] = useState<string>();
@@ -135,7 +138,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
         <DropdownMenuSeparator />
         <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}><Settings /> Settings</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="min-h-11" onSelect={() => void disablePush(api).catch(() => {}).then(() => signOut())}><LogOut /> Sign out</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => void disablePush(api).catch(() => {}).then(() => { queryClient.clear(); return signOut(); })}><LogOut /> Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -233,7 +236,11 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     <section className={cn("flex min-w-0 flex-1 flex-col", sidebar && "max-md:invisible")}>
       {error ? <p role="alert" className="px-5 py-3 text-sm text-destructive">{error}</p> : null}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {active ? <Chat header={header} key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"} showDetails={schedules} onCloseDetails={() => showDetails(false)} onPreview={(preview) => setPreviews((previous) => ({ ...previous, [active.id]: preview }))} /> :
+        {active ? <QueryClientProvider client={queryClient}>
+          <Chat header={header} key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"}
+            showDetails={schedules} onCloseDetails={() => showDetails(false)}
+            onPreview={(preview) => setPreviews((previous) => ({ ...previous, [active.id]: preview }))} />
+        </QueryClientProvider> :
           <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-20 text-center">
             {header}
             <EmptyInboxArt />

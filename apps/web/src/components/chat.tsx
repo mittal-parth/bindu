@@ -2,10 +2,11 @@
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
 import { ApprovalCard, QuestionCard } from "./chat-decisions";
 import { Dictation } from "./dictation";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, Mic, Paperclip, X, LoaderCircle, Monitor, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message } from "@/lib/api";
 import type { Approval, Bot, BotScreen, ChatRun, Run, UserQuestion, QuestionAnswer } from "@/lib/contracts";
+import { useChatHistory } from "@/lib/use-chat-history";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotPortrait } from "./bindu-art";
 import { BotAvatar } from "./bot-avatar";
@@ -23,7 +24,8 @@ import { Message, MessageContent, MessageResponse } from "./ai-elements/message"
 
 export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, onPreview }: { header: ReactNode; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void; onPreview: (preview: string) => void }) {
   const chat = useRef<HTMLElement>(null);
-  const [runs, setRuns] = useState<ChatRun[]>();
+  const history = useChatHistory(api, bot.id, chat);
+  const runs = history.data?.runs;
   const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string>();
@@ -52,35 +54,6 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
     });
   }, [prompt]);
   const path = `${botPath(bot.id)}/runs`;
-  // Open with the complete transcript. Poll only the run index for new scheduled turns.
-  useEffect(() => {
-    const controller = new AbortController();
-    let inFlight = false;
-    let loaded = false;
-    async function load() {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const visible = document.visibilityState === "visible" && document.hasFocus()
-          && chat.current && getComputedStyle(chat.current).visibility === "visible";
-        const rows = await api.json<ChatRun[]>(loaded ? path : `${path}?include=events`, {
-          signal: controller.signal, headers: visible ? { "X-Bindu-Visible": "1" } : {},
-        });
-        loaded = true;
-        if (!controller.signal.aborted) setRuns((existing) => {
-          // A response started before POST may omit the newly acknowledged run.
-          const byId = new Map((existing ?? []).map((run) => [run.id, run]));
-          for (const row of rows) byId.set(row.id, row);
-          return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        });
-      } catch (cause) {
-        if (!controller.signal.aborted) setError(message(cause));
-      } finally { inFlight = false; }
-    }
-    void load();
-    const interval = setInterval(() => void load(), 2200);
-    return () => { controller.abort(); clearInterval(interval); };
-  }, [api, path]);
   const newest = runs?.at(-1);
   useEffect(() => {
     if (newest) onPreview(newest.prompt || "Image");
@@ -108,7 +81,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
       for (const file of files) form.append("images", file);
       const run = await api.json<Run>(path, files.length ? {method:"POST", body:form} : post({prompt:text}));
       setFiles([]);
-      setRuns((previous) => (previous ?? []).some((item) => item.id === run.id) ? previous : [...(previous ?? []), run]);
+      history.addRun(run);
       setPrompt("");
     } catch (cause) { setError(message(cause)); }
     finally { setPending(false); promptRef.current?.focus(); }
@@ -121,7 +94,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
     {header}
     <Conversation className="min-h-0">
       {runs === undefined && !pending ? (
-        !error && <p className="chat-loading pt-20 text-center text-sm text-muted-foreground">Loading conversation…</p>
+        !error && !history.error && <p className="chat-loading pt-20 text-center text-sm text-muted-foreground">Loading conversation…</p>
       ) : runs?.length === 0 && !pending ? <ConversationEmptyState className="overflow-y-auto px-5 pt-20">
         <div className="my-auto w-full max-w-lg">
           <BotPortrait><BotAvatar avatar={bot.avatar ?? defaultAvatar} size={104} /></BotPortrait>
@@ -129,14 +102,20 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
           <p className="mx-auto mt-3 max-w-sm text-pretty text-[15px] text-muted-foreground">Ask a question or schedule a task. Your bot can keep working after you close this tab.</p>
         </div>
       </ConversationEmptyState> :
-        <ConversationContent scrollClassName="overflow-auto scroll-pt-20 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-4xl gap-6 px-4 pt-20 pb-5" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
+        <ConversationContent
+          firstId={runs?.[0]?.id} lastId={newest?.id}
+          initialScrollTop={history.data?.scrollTop} onLeave={history.rememberPosition}
+          onNearTop={history.data?.before && !history.olderError ? history.loadOlder : undefined}
+          scrollClassName="overflow-auto [overflow-anchor:none] scroll-pt-20 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-4xl gap-6 px-4 pt-20 pb-5" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} onImage={setPreview} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
         </ConversationContent>}
+      {history.loadingOlder && <span role="status" className="chat-loading pointer-events-none absolute inset-x-0 top-16 mx-auto w-fit rounded-full bg-card px-3 py-1 text-xs shadow-sm">Loading earlier messages…</span>}
+      {history.olderError && <Button className="absolute left-1/2 top-16 -translate-x-1/2" variant="outline" onClick={history.loadOlder}>Retry loading earlier messages</Button>}
       <ConversationScrollButton aria-label="Scroll to latest message" />
     </Conversation>
     <div className="mx-auto w-full max-w-4xl shrink-0 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-6">
-      {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
+      {(error || history.error) && <p role="alert" className="mb-2 text-sm text-destructive">{error || history.error?.message}</p>}
       <form onSubmit={send} className="composer flex flex-wrap items-end gap-1 border bg-card p-1.5">
         {files.length > 0 && <div className="flex w-full gap-2 overflow-x-auto p-1">
           {files.map((file,index) => <div key={index} className="relative shrink-0">
@@ -225,7 +204,7 @@ function ThinkingIndicator({ bot, state, label, children }: { bot: Bot; state: "
   </div>;
 }
 
-function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: ChatRun; onImage: (path: string) => void }) {
+const RunCard = memo(function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: ChatRun; onImage: (path: string) => void }) {
   const { events, connection, failure } = useRunEvents(api, run);
   const [actionError, setActionError] = useState<string>();
   const [stopping, setStopping] = useState(false);
@@ -291,4 +270,4 @@ function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: Ch
       <Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button>
     </ThinkingIndicator>}
   </article>;
-}
+});

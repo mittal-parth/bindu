@@ -1,6 +1,6 @@
 import { newPushState, queuePush, type PushState } from "./push.js";
 import { randomUUID } from "node:crypto";
-import type { Approval, QuestionAnswer, Bot, BotScreen, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
+import type { Approval, QuestionAnswer, Bot, BotScreen, ChatCursor, ChatPage, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
 
 export type UsageReceipt = { id: string; at: number; botId: string; input: number; output: number };
 
@@ -86,6 +86,37 @@ export function dispatchOccurrence(state: OwnerState, scheduleId: string, schedu
 export function validateTimezone(timezone: string) {
   try { new Intl.DateTimeFormat("en", { timeZone: timezone }); }
   catch { throw new Error("Invalid timezone"); }
+}
+
+/** Page by journal order so equal timestamps and newly appended turns cannot move a boundary. */
+export function readHistory(state: OwnerState, botId: string, cursor?: ChatCursor): ChatPage | null {
+  if (!state.bots.some(bot => bot.id === botId)) return null;
+  const forward = cursor && "after" in cursor;
+  const boundary = cursor && (forward ? cursor.after : cursor.before);
+  let index = state.runs.length;
+  if (cursor) {
+    // Most requests poll just past the latest turn.
+    while (--index >= 0 && state.runs[index].id !== boundary) continue;
+    if (index < 0 || state.runs[index].botId !== botId) return null;
+  }
+
+  const runs: Run[] = [];
+  const limit = 20;
+  let before: string | undefined;
+  for (let i = forward ? index + 1 : index - 1; i >= 0 && i < state.runs.length; i += forward ? 1 : -1) {
+    const run = state.runs[i];
+    if (run.botId !== botId) continue;
+    if (runs.length === limit) {
+      if (!forward) before = runs.at(-1)!.id;
+      break;
+    }
+    runs.push(run);
+  }
+  if (!runs.length) return { runs: [] };
+  if (!forward) runs.reverse();
+  const events = new Map<string, RunEvent[]>(runs.map(run => [run.id, []]));
+  for (const event of state.events) events.get(event.runId)?.push(event);
+  return { runs: runs.map(run => ({ ...run, events: events.get(run.id) })), before };
 }
 
 export function readEvents(state: OwnerState, botId: string, runId: string, cursor: number) {

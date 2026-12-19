@@ -8,5 +8,5 @@ export default async function BotsPage() {
   await connection();
   const session = await currentAccount();
   if (!session) redirect("/sign-in");
-  return <BotShell {...session} />;
+  return <BotShell key={session.account.id} {...session} />;
 }

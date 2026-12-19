@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
 import { db, type RawAccess } from "rivetkit/db";
-import type { Approval, QuestionAnswer, Bot, BrowserSession, Artifact, RunEvent } from "../../../packages/contracts/src/index.js";
+import type { Approval, QuestionAnswer, Bot, BrowserSession, Artifact, ChatCursor } from "../../../packages/contracts/src/index.js";
 import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
-import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus, terminal } from "./state.js";
+import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readHistory, readEvents, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
@@ -128,15 +128,15 @@ export const owner = actor({
       return bot;
     },
     screen: (c, botId: string) => botScreen(c.state, botId),
-    runs: (c, botId: string, visible = false, includeEvents = false) => {
+    runs: (c, botId: string, visible = false) => {
       if (!c.state.bots.some(bot => bot.id === botId)) return null;
       if (visible) c.vars.viewed[botId] = c.state.nextEventId - 1;
-      const runs = c.state.runs.filter(run => run.botId === botId);
-      if (!includeEvents) return runs;
-      // Read statuses and their journals together so live subscriptions can resume at the snapshot cursor.
-      const events = new Map<string, RunEvent[]>(runs.map(run => [run.id, []]));
-      for (const event of c.state.events) events.get(event.runId)?.push(event);
-      return runs.map(run => ({ ...run, events: events.get(run.id) }));
+      return c.state.runs.filter(run => run.botId === botId);
+    },
+    history: (c, botId: string, visible: boolean, cursor?: ChatCursor) => {
+      const page = readHistory(c.state, botId, cursor);
+      if (page && visible && !(cursor && "before" in cursor)) c.vars.viewed[botId] = c.state.nextEventId - 1;
+      return page;
     },
     createRun: async (c, botId: string, prompt: string, imageIds?: string[]) => {
       if (!c.state.bots.some((bot) => bot.id === botId)) return null;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CronExpressionParser } from "cron-parser";
-import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readEvents, setStatus } from "./state.js";
+import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readHistory, readEvents, setStatus } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 import { verifyOwner } from "./auth.js";
 
@@ -41,6 +41,28 @@ describe("durable state", () => {
     state.schedules[0].enabled = false;
     expect(dispatchOccurrence(state, "schedule", 125)).toBeNull();
     expect(state.runs).toHaveLength(2);
+  });
+  test("history keeps page boundaries stable across bots, timestamp ties and new turns", () => {
+    const state = seed();
+    const turns = Array.from({length: 43}, (_, i) => {
+      const run = enqueue(state, "bot-a", String(i));
+      run.createdAt = "2026-01-01T00:00:00.000Z";
+      emit(state, run.id, {type:"text", text:String(i)});
+      enqueue(state, "bot-b", "private");
+      return run;
+    });
+    const newest = readHistory(state, "bot-a")!;
+    expect(newest.runs.map(run => run.id)).toEqual(turns.slice(-20).map(run => run.id));
+    expect(newest.runs.every(run => run.events?.length === 2 && run.events.every(e => e.runId === run.id))).toBe(true);
+    const added = enqueue(state, "bot-a", "new");
+    const middle = readHistory(state, "bot-a", {before:newest.before!})!;
+    const first = readHistory(state, "bot-a", {before:middle.before!})!;
+    expect(first.before).toBeUndefined();
+    expect([...first.runs, ...middle.runs, ...newest.runs].map(run => run.id)).toEqual(turns.map(run => run.id));
+    expect(readHistory(state, "bot-a", {after:turns.at(-1)!.id})?.runs.map(run => run.id)).toEqual([added.id]);
+    expect(readHistory(state, "bot-a", {after:turns[0].id})?.runs).toHaveLength(20);
+    expect(readHistory(state, "bot-b", {before:newest.before!})).toBeNull();
+    expect(readHistory(state, "bot-a", {after:"missing"})).toBeNull();
   });
   test("event cursors are ordered and owner/bot scoped", () => {
     const state = seed();
