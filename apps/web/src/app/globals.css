@@ -345,6 +345,20 @@ html, body {
 }
 [data-style="doodle"] .chat-bubble { border: 1px solid var(--input); }
 
+.chat-bubble[data-swiping] + .message-actions { visibility: hidden; }
+
+@media (hover: hover) and (pointer: fine) {
+  .message-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .chat-bubble:hover + .message-actions,
+  .message-actions:is(:hover, :focus-within, :has([aria-expanded="true"]), :has([role="status"])) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .composer {
   border-radius: var(--radius-compose);
   box-shadow: var(--composer-shadow);

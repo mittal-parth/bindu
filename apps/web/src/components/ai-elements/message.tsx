@@ -1,4 +1,4 @@
-import type { HTMLAttributes } from "react";
+import type { ComponentProps, HTMLAttributes } from "react";
 import { Streamdown } from "streamdown";
 import { cn } from "@/lib/utils";
 
@@ -9,15 +9,15 @@ export type MessageProps = HTMLAttributes<HTMLDivElement> & {
 export const Message = ({ className, from, ...props }: MessageProps) => (
   <div
     className={cn(
-      "group flex w-full flex-col gap-2",
-      from === "user" ? "is-user items-end" : "is-assistant items-start",
+      "flex w-full items-center",
+      from === "user" ? "is-user flex-row-reverse" : "is-assistant",
       className,
     )}
     {...props}
   />
 );
 
-export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
+export type MessageContentProps = ComponentProps<"div">;
 
 /** Cap each bubble's width and provide the neutral surface used for assistant replies. */
 export const MessageContent = ({

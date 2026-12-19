@@ -23,6 +23,7 @@ function appendPage(previous: History | undefined, page: ChatPage): History {
   });
   return {
     before: previous.after ? previous.before : page.before,
+    previousCreatedAt: previous.after ? previous.previousCreatedAt : page.previousCreatedAt,
     after,
     scrollTop: previous.scrollTop,
     runs: [...runs.slice(0, start), ...incoming, ...local.values()],
@@ -76,7 +77,7 @@ export function useChatHistory(api: ApiClient, botId: string, chat: RefObject<HT
         const page = await api.json<ChatPage>(`${path}?before=${encodeURIComponent(before)}`, { signal: controller.signal });
         if (controller.signal.aborted) return;
         client.setQueryData<History>(key, current => current?.before === before
-          ? { ...current, before: page.before, runs: [...page.runs, ...current.runs] }
+          ? { ...current, before: page.before, previousCreatedAt: page.previousCreatedAt, runs: [...page.runs, ...current.runs] }
           : current);
       } finally {
         pending.current = null;

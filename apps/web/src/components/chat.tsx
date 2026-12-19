@@ -5,13 +5,15 @@ import { Dictation } from "./dictation";
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, Mic, Paperclip, X, LoaderCircle, Monitor, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message } from "@/lib/api";
-import type { Approval, Bot, BotScreen, ChatRun, Run, UserQuestion, QuestionAnswer } from "@/lib/contracts";
+import type { Approval, Bot, BotScreen, ChatRun, Run, ReplyQuote, QuestionAnswer } from "@/lib/contracts";
 import { useChatHistory } from "@/lib/use-chat-history";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotPortrait } from "./bindu-art";
 import { BotAvatar } from "./bot-avatar";
 import { defaultAvatar } from "@bindu/contracts/avatar";
-import { chatImageLimits as limits } from "@bindu/contracts";
+import { chatImageLimits as limits, messageParts } from "@bindu/contracts";
+import { ChatMessage, ReplyPreview } from "./chat-message";
+import { messageTime, startsGroup } from "@/lib/message-time";
 import { ImagePreview, PrivateImage } from "./private-image";
 import { BrowserPanel } from "./browser-panel";
 import { SchedulesPanel } from "./schedules-panel";
@@ -20,7 +22,7 @@ import { useWebHaptics } from "web-haptics/react";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "./ai-elements/conversation";
-import { Message, MessageContent, MessageResponse } from "./ai-elements/message";
+import { MessageResponse } from "./ai-elements/message";
 
 export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, onPreview }: { header: ReactNode; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void; onPreview: (preview: string) => void }) {
   const chat = useRef<HTMLElement>(null);
@@ -30,11 +32,16 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
   const picker = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string>();
   const [prompt, setPrompt] = useState("");
+  const [reply, setReply] = useState<ReplyQuote>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const { trigger } = useWebHaptics();
   const [screenOpen, setScreenOpen] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const selectReply = useCallback((quote?: ReplyQuote) => {
+    setReply(quote);
+    promptRef.current?.focus();
+  }, []);
   const [dictating, setDictating] = useState(false);
   const selection = useRef([0, 0]);
   const finishDictation = useCallback((text?: string, error?: string) => {
@@ -76,10 +83,13 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
     const text = prompt.trim();
     setPending(true); setError(undefined);
     try {
+      const replyTo = reply && { runId: reply.runId, eventId: reply.eventId };
       const form = new FormData();
+      if (replyTo) form.append("replyTo", JSON.stringify(replyTo));
       form.append("prompt", text);
       for (const file of files) form.append("images", file);
-      const run = await api.json<Run>(path, files.length ? {method:"POST", body:form} : post({prompt:text}));
+      const run = await api.json<Run>(path, files.length ? {method:"POST", body:form} : post({prompt:text, replyTo}));
+      setReply(current => current === reply ? undefined : current);
       setFiles([]);
       history.addRun(run);
       setPrompt("");
@@ -107,7 +117,8 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
           initialScrollTop={history.data?.scrollTop} onLeave={history.rememberPosition}
           onNearTop={history.data?.before && !history.olderError ? history.loadOlder : undefined}
           scrollClassName="overflow-auto [overflow-anchor:none] scroll-pt-20 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-4xl gap-6 px-4 pt-20 pb-5" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
-          {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} onImage={setPreview} />)}
+          {runs?.map((run, index) => <RunCard key={run.id} api={api} bot={bot} run={run} onImage={setPreview}
+            onReply={selectReply} previousAt={runs[index - 1]?.createdAt ?? history.data?.previousCreatedAt} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
         </ConversationContent>}
       {history.loadingOlder && <span role="status" className="chat-loading pointer-events-none absolute inset-x-0 top-16 mx-auto w-fit rounded-full bg-card px-3 py-1 text-xs shadow-sm">Loading earlier messages…</span>}
@@ -116,6 +127,10 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
     </Conversation>
     <div className="mx-auto w-full max-w-4xl shrink-0 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-6">
       {(error || history.error) && <p role="alert" className="mb-2 text-sm text-destructive">{error || history.error?.message}</p>}
+      {reply && <div role="region" aria-label="Replying to" className="mx-2 mb-2 flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-2">
+        <ReplyPreview quote={reply} botName={bot.name} />
+        <Button type="button" size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => selectReply()}><X /></Button>
+      </div>}
       <form onSubmit={send} className="composer flex flex-wrap items-end gap-1 border bg-card p-1.5">
         {files.length > 0 && <div className="flex w-full gap-2 overflow-x-auto p-1">
           {files.map((file,index) => <div key={index} className="relative shrink-0">
@@ -134,6 +149,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
         <Textarea ref={promptRef} readOnly={pending || dictating} onPaste={event => {
           if (event.clipboardData.files.length) { event.preventDefault(); attach(event.clipboardData.files); }
         }} aria-label="Message" maxLength={20000} placeholder={`Message ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
+          if (event.key === "Escape" && reply && !event.nativeEvent.isComposing) selectReply();
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
         {dictating ? <Dictation api={api} botId={bot.id} onFinish={finishDictation} /> :
@@ -204,20 +220,17 @@ function ThinkingIndicator({ bot, state, label, children }: { bot: Bot; state: "
   </div>;
 }
 
-const RunCard = memo(function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: ChatRun; onImage: (path: string) => void }) {
+const RunCard = memo(function RunCard({ api, bot, run, onImage, onReply, previousAt }: {
+  api: ApiClient; bot: Bot; run: ChatRun; onImage: (path: string) => void;
+  onReply: (quote: ReplyQuote) => void; previousAt?: string;
+}) {
   const { events, connection, failure } = useRunEvents(api, run);
   const [actionError, setActionError] = useState<string>();
   const [stopping, setStopping] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, Approval>>();
-  // Keep text before and after each tool call in transcript order on replay.
-  const parts: (string | UserQuestion)[] = [];
+  const parts = messageParts(events);
   const answers = new Map<string, QuestionAnswer>();
   for (const event of events) {
-    if (event.type === "text") {
-      if (typeof parts.at(-1) === "string") parts[parts.length - 1] += event.text;
-      else parts.push(event.text);
-    }
-    if (event.type === "question") parts.push(event.question);
     if (event.type === "answer") answers.set(event.questionId, event.answer);
   }
   const status = events.findLast((event) => event.type === "status");
@@ -238,25 +251,23 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage }: { api: ApiClie
     setOverrides((current) => ({ ...(current ?? {}), [updated.id]: updated }));
   }
   return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
-    <Message from="user">
-      <MessageContent className="whitespace-pre-wrap">
-        {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
-          {run.imageIds.map((id,index) => {
-            const path = `${botPath(bot.id)}/images/${id}`;
-            return <button key={id} type="button" className="size-24 overflow-hidden" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
-              <PrivateImage api={api} path={path} label={`Attachment ${index+1}`} className="size-24 rounded-lg object-cover" />
-            </button>;
-          })}
-        </div>}
-        {run.prompt}
-      </MessageContent>
-    </Message>
-    {parts.map((part, index) => typeof part === "string" ? <Message key={index} from="assistant">
-      <span className="sr-only">{bot.name} <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time></span>
-      <MessageContent data-testid="assistant-reply">
-        <MessageResponse streaming={!terminal && index === parts.length - 1}>{part}</MessageResponse>
-      </MessageContent>
-    </Message> : <QuestionCard key={`question-${part.id}`} item={part} answer={answers.get(part.id)}
+    {startsGroup(run.createdAt, previousAt) && <time dateTime={run.createdAt} className="self-center text-xs text-muted-foreground">{messageTime(run.createdAt)}</time>}
+    <ChatMessage sender="You" at={run.createdAt} quote={{runId:run.id, text:run.prompt}} onReply={onReply}>
+      {run.replyTo && <ReplyPreview quote={run.replyTo} botName={bot.name} />}
+      {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
+        {run.imageIds.map((id,index) => {
+          const path = `${botPath(bot.id)}/images/${id}`;
+          return <button key={id} type="button" className="size-24 overflow-hidden" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
+            <PrivateImage api={api} path={path} label={`Attachment ${index+1}`} className="size-24 rounded-lg object-cover" />
+          </button>;
+        })}
+      </div>}
+      {run.prompt && <span>{run.prompt}</span>}
+    </ChatMessage>
+    {parts.map((part, index) => "text" in part ? <ChatMessage sender={bot.name} key={part.eventId} at={part.at ?? run.createdAt}
+      quote={{runId:run.id, eventId:part.eventId, text:part.text}} onReply={onReply}>
+      <MessageResponse streaming={!terminal && index === parts.length - 1}>{part.text}</MessageResponse>
+    </ChatMessage> : <QuestionCard key={`question-${part.id}`} item={part} answer={answers.get(part.id)}
       active={currentStatus === "waiting" && !stopping}
       submit={answer => api.json(`${runPath(bot.id, run.id)}/questions/${encodeURIComponent(part.id)}`, post(answer))} />)}
     {Array.from(approvals.values()).map((approval) => <ApprovalCard key={approval.id} approval={approval} decide={(approved) => decide(approval, approved)} />)}

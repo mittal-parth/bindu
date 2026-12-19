@@ -1,5 +1,5 @@
 /** Ported product assertions from Companion's chat tests to the durable Bindu API. */
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { avatarColors } from "@bindu/contracts/avatar";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -73,6 +73,61 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   const unauthenticated = await request.get(`http://127.0.0.1:3001/api/bindu/bots`);
   expect(unauthenticated.status()).toBe(401);
   await second.close();
+});
+
+test("copy and reply apply to a single message and preserve the draft", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page);
+  await createBot(page, "Notebook");
+  await send(page, "Keep the blue cover");
+  const log = page.getByRole("log");
+  const user = log.locator(".is-user").first();
+  const assistant = log.locator(".is-assistant").first();
+  const answer = "I received your message: Keep the blue cover";
+  await expect(assistant.getByTestId("assistant-reply")).toHaveText(answer);
+  await expect(assistant.locator(".message-actions")).toHaveCSS("opacity", "0");
+  await assistant.getByTestId("assistant-reply").hover();
+  await expect(assistant.locator(".message-actions")).toHaveCSS("opacity", "1");
+  await assistant.getByRole("button", { name:"More message options" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.locator("time")).toContainText("Today");
+  await expect(menu.getByRole("menuitem")).toHaveCount(1);
+  await capture(page, "message-options.png");
+  await menu.getByRole("menuitem", {name:"Copy"}).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(answer);
+
+  const input = page.getByRole("textbox", {name:"Message"});
+  const preview = page.getByRole("region", {name:"Replying to"});
+  await input.fill("What about the back?");
+  await user.locator(".chat-bubble").hover();
+  await user.getByRole("button", {name:"Reply"}).click();
+  await expect(preview).toContainText("You");
+  await expect(input).toBeFocused();
+  await assistant.getByTestId("assistant-reply").hover();
+  await assistant.getByRole("button", {name:"Reply"}).click();
+  await expect(preview).toHaveCount(1);
+  await expect(preview).toContainText(answer);
+  await expect(preview).not.toContainText("You");
+  await expect(assistant.getByRole("status")).toHaveCount(0);
+  await capture(page, "reply-preview.png");
+  await page.getByRole("button", {name:"Cancel reply"}).click();
+  await expect(preview).toHaveCount(0);
+  await expect(input).toHaveValue("What about the back?");
+
+  await page.setViewportSize({width:390, height:750});
+  await assistant.getByTestId("assistant-reply").hover();
+  await assistant.getByRole("button", {name:"More message options"}).click();
+  await menu.getByRole("menuitem", {name:"Reply"}).click();
+  await expect(input).toBeFocused();
+  await input.press("Enter");
+  await expect(preview).toHaveCount(0);
+  await expect(log.locator(".is-user")).toHaveCount(2);
+  await page.reload();
+  const sent = log.locator(".is-user").last();
+  await expect(sent).toContainText(answer);
+  await expect(sent).toContainText("What about the back?");
+  await expect(log.locator("article > time")).toHaveCount(1);
+  await capture(page, "reply-mobile.png");
 });
 
 test("switching bots keeps navigation mounted across clicks and browser history", async ({ page }) => {
@@ -310,7 +365,7 @@ test("older pages keep the visible message steady and cached bot switches work b
     } else openings++;
     const end = Number(before ?? history.length);
     const runs = history.slice(Math.max(0, end - 20), end);
-    return route.fulfill({ json: { runs, before: end > 20 ? runs[0].id : undefined } });
+    return route.fulfill({ json: { runs, before: end > 20 ? runs[0].id : undefined, previousCreatedAt: history[end - 21]?.createdAt } });
   });
   await page.reload();
   const log = page.getByRole("log");
@@ -677,16 +732,47 @@ test("desktop search shares the header with New bot and clears on Escape", async
 test.describe("mobile navigation", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  async function swipe(client: CDPSession, x: number, y: number, dx: number, dy: number) {
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 5; i++) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }] });
+    }
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  test("swiping a message inward replies without opening the sidebar or schedules", async ({page}) => {
+    await signIn(page);
+    await createBot(page, "Gesture assistant");
+    await send(page, "Choose a notebook");
+    const assistant = page.getByTestId("assistant-reply");
+    await expect(assistant).toHaveText("I received your message: Choose a notebook");
+    const client = await page.context().newCDPSession(page);
+    const draft = page.getByRole("textbox", {name:"Message"});
+    const preview = page.getByRole("region", {name:"Replying to"});
+    await draft.fill("Unsent draft");
+    await draft.blur();
+    const box = (await assistant.boundingBox())!;
+    const x = box.x + 70, y = box.y + box.height / 2;
+    await swipe(client, x, y, 30, 0);
+    await swipe(client, x, y, 10, 100);
+    await expect(preview).toHaveCount(0);
+    await swipe(client, x, y, 110, 4);
+    await expect(preview).toContainText("Gesture assistant");
+    await expect(page.getByRole("navigation", { name:"Bots" })).toBeHidden();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue("Unsent draft");
+    await capture(page, "swipe-reply.png");
+
+    const user = (await page.locator(".is-user .chat-bubble").boundingBox())!;
+    await swipe(client, user.x + user.width / 2, user.y + user.height / 2, -110, 0);
+    await expect(preview).toContainText("You");
+    await expect(preview).not.toContainText("Gesture assistant");
+    await expect(page.getByRole("complementary", {name:"Schedules"})).toBeHidden();
+    await page.getByRole("button", {name:"Cancel reply"}).tap();
+    await expect(draft).toHaveValue("Unsent draft");
+  });
+
   test("swipe between chat and bot search, then dismiss apps", async ({ page }) => {
     const client = await page.context().newCDPSession(page);
-    async function swipe(x: number, y: number, dx: number, dy: number) {
-      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
-      for (let i = 1; i <= 5; i++) {
-        await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * i / 5, y: y + dy * i / 5 }] });
-      }
-      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    }
-
     await signIn(page);
     await createBot(page, "Pocket assistant");
     const chatUrl = page.url();
@@ -699,21 +785,21 @@ test.describe("mobile navigation", () => {
         return true;
       };
     });
-    await swipe(70, 300, 5, 140);
+    await swipe(client, 70, 300, 5, 140);
     await expect(nav).toBeHidden();
     const details = page.getByRole("complementary", { name: "Schedules" });
-    await swipe(310, 300, -190, 0);
+    await swipe(client, 310, 300, -190, 0);
     await expect(details).toBeVisible();
     expect(await details.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
     await expect(draft).toBeHidden();
-    await swipe(40, 300, 200, 5);
+    await swipe(client, 40, 300, 200, 5);
     await expect(details).toBeHidden();
     await expect(nav).toBeHidden();
     await expect(draft).toHaveValue("Unsent draft");
     await page.getByRole("button", { name: "Schedules for Pocket assistant" }).tap();
     await details.getByRole("button", { name: "Close schedules" }).tap();
     await expect(draft).toHaveValue("Unsent draft");
-    await swipe(40, 300, 200, 5);
+    await swipe(client, 40, 300, 200, 5);
     await expect(nav).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute("data-vibrated", "true");
     await expect(page).toHaveURL(chatUrl);
@@ -757,9 +843,9 @@ test.describe("mobile navigation", () => {
     const bounds = (await dialog.boundingBox())!;
     expect(bounds.width).toBe(390);
     expect(bounds.y + bounds.height).toBeCloseTo(844, 0);
-    await swipe(185, bounds.y + 20, 0, 125);
+    await swipe(client, 185, bounds.y + 20, 0, 125);
     await expect(dialog).toBeHidden();
-    await swipe(300, 340, -180, 0);
+    await swipe(client, 300, 340, -180, 0);
     await expect(draft).toHaveValue("Unsent draft");
   });
 });

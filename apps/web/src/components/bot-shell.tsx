@@ -70,7 +70,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     swipeDuration: 700,
     onSwiped: ({ dir, absX, absY, event }) => {
       if (!window.matchMedia("(width < 48rem)").matches || absX < absY * 2) return;
-      if (event.target instanceof Element && event.target.closest("input, textarea, pre, table, [role=dialog], [role=menu]")) return;
+      if (event.target instanceof Element && event.target.closest(".chat-bubble, input, textarea, pre, table, [role=dialog], [role=menu]")) return;
       if (dir === "Right") {
         if (schedules) showDetails(false);
         else if (!sidebar) showBots(true);
