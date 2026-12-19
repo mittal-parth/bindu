@@ -33,7 +33,8 @@ export function QuestionCard({ item, answer, active, submit }: {
     <p className="text-muted-foreground">{item.question}</p>
     {answer && <p className="mt-1 font-medium">{[...answer.choices, answer.custom].filter(Boolean).join(", ")}</p>}
   </div>;
-  return <form aria-label="Answer question" className="w-full max-w-lg rounded-2xl border bg-card p-3 text-sm shadow-xs"
+  return <form aria-label="Answer question" data-unsent={!!(choices.length || custom || pending)}
+    className="w-full max-w-lg rounded-2xl border bg-card p-3 text-sm shadow-xs"
     onSubmit={event => {
       event.preventDefault();
       if (choices.length || custom.trim()) void send({choices, ...(custom.trim() ? {custom: custom.trim()} : {})});

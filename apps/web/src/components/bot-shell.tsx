@@ -16,6 +16,7 @@ import { ContextMenu } from "radix-ui";
 import { useSwipeable } from "react-swipeable";
 import { useWebHaptics } from "web-haptics/react";
 import { ConnectionPanel } from "./connection-panel";
+import { UpdateButton } from "./update-button";
 import { disablePush, prepareApp } from "./notifications";
 import { firstVisit, Welcome } from "./welcome";
 import { SettingsDialog } from "./settings-dialog";
@@ -188,7 +189,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     </header>
   );
 
-  return <div {...swipe} className="bot-shell flex h-dvh overflow-hidden max-md:touch-pan-y max-md:touch-pinch-zoom">
+  const shell = <div {...swipe} className="bot-shell flex h-dvh overflow-hidden max-md:touch-pan-y max-md:touch-pinch-zoom">
     <nav aria-label="Bots" className={cn("max-md:fixed max-md:inset-0 max-md:z-30 max-md:motion-safe:animate-[show-bots_180ms_ease-out] flex w-full shrink-0 flex-col bg-sidebar text-sidebar-foreground md:w-64 lg:w-72 xl:w-[19rem]", !sidebar && "max-md:hidden")}>
       <div className="flex shrink-0 items-center justify-between gap-2 p-3 md:justify-end md:py-4">
         {profile(true)}
@@ -242,16 +243,15 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
       <div className="mobile-dock flex shrink-0 items-center gap-3 p-3 md:mx-3 md:gap-2 md:px-0">
         {profile(false)}
         <ConnectionPanel api={api} />
+        <UpdateButton />
         <div className="flex min-w-0 flex-1 md:hidden">{search}</div>
       </div>
     </nav>
     <section className={cn("flex min-w-0 flex-1 flex-col", sidebar && "max-md:invisible")}>
       {error ? <p role="alert" className="px-5 py-3 text-sm text-destructive">{error}</p> : null}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {active ? <QueryClientProvider client={queryClient}>
-          <Chat header={header} key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"}
-            showDetails={schedules} onCloseDetails={() => showDetails(false)} />
-        </QueryClientProvider> :
+        {active ? <Chat header={header} key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"}
+            showDetails={schedules} onCloseDetails={() => showDetails(false)} /> :
           <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-20 text-center">
             {header}
             <EmptyInboxArt />
@@ -267,6 +267,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     {settingsOpen && <SettingsDialog api={api} onClose={() => setSettingsOpen(false)} />}
     {modal && <BotForm key={modal === "new" ? modal : modal.id} existing={modal === "new" ? undefined : modal} botCount={bots?.length ?? 0} onSave={save} onClose={() => setModal(null)} />}
   </div>;
+  return <QueryClientProvider client={queryClient}>{shell}</QueryClientProvider>;
 }
 
 function BotForm({ existing, botCount, onSave, onClose }: { existing?: Bot; botCount: number; onSave: (name: string, instructions: string, avatar: ChosenAvatar) => Promise<void>; onClose: () => void }) {

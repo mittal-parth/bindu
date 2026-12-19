@@ -755,6 +755,58 @@ test.describe("mobile navigation", () => {
     }
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
+  test("a new web build offers an update beside Apps and protects hidden drafts", async ({ page, request }) => {
+    const current = await request.get("/api/version");
+    expect(current.headers()["cache-control"]).toContain("no-store");
+    const { version } = await current.json();
+    expect(version).toBeTruthy();
+    let release = version;
+    await page.route("**/api/version", route => release === "offline" ? route.abort() :
+      route.fulfill({ json: { version: release } }));
+    await signIn(page);
+    await createBot(page, "Pocket planner");
+    const chatUrl = page.url();
+    const draft = page.getByRole("textbox", { name: "Message" });
+    await draft.fill("Remember to pack");
+    const openList = page.getByRole("button", { name: "Open navigation" });
+    await openList.tap();
+    const nav = page.getByRole("navigation", { name: "Bots" });
+    const update = nav.getByRole("button", { name: "Update Bindu" });
+    await expect(update).toHaveCount(0);
+
+    release = "next-build";
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    await expect(update).toBeVisible();
+    const apps = await nav.getByRole("button", { name: "Connections" }).boundingBox();
+    expect(await update.boundingBox()).toMatchObject({ x: apps!.x + apps!.width + 12, y: apps!.y, width: 44 });
+    await capture(page, "update-available.png");
+    await update.tap();
+    await expect(page.getByRole("dialog")).toContainText("Send or clear");
+    await page.getByRole("button", { name: "Got it" }).tap();
+    await nav.getByRole("link", { name: /Pocket planner/ }).tap();
+    await expect(draft).toHaveValue("Remember to pack");
+    await draft.clear();
+    await openList.tap();
+
+    release = "offline";
+    await update.tap();
+    await expect(page.getByRole("dialog")).toContainText("Check your connection");
+    await page.getByRole("button", { name: "Got it" }).tap();
+    release = "next-build";
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await capture(nav, "desktop-update.png");
+    // The next document loads the current build and should no longer offer an update.
+    page.once("framenavigated", () => { release = version; });
+    await Promise.all([
+      page.waitForResponse(response => release === version && response.url().endsWith("/api/version")),
+      page.waitForEvent("domcontentloaded"),
+      update.click(),
+    ]);
+    await expect(page).toHaveURL(chatUrl);
+    await expect(nav).toBeVisible();
+    await expect(update).toHaveCount(0);
+  });
+
   test("swiping a message inward replies without opening the sidebar or schedules", async ({page}) => {
     await signIn(page);
     await createBot(page, "Gesture assistant");
