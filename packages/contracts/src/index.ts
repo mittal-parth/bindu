@@ -5,6 +5,8 @@ export type Bot = { id: string; name: string; instructions: string; createdAt: s
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
 export const chatImageLimits = { count: 10, bytes: 5 * 1024 * 1024, types: ["image/jpeg", "image/png", "image/webp"] };
 export type Run = { id: string; botId: string; prompt: string; imageIds?: string[]; status: RunStatus; createdAt: string };
+/** Opening a chat includes saved events; subsequent index polls omit them. */
+export type ChatRun = Run & { events?: RunEvent[] };
 export type UserQuestion = { id: string; question: string; options: string[]; multiple: boolean };
 export type QuestionAnswer = { choices: string[]; custom?: string };
 export type Approval = {

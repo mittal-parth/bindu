@@ -163,7 +163,9 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
         }
         if (sub === "runs") {
           if (path.length === 3) {
-            if (method === "GET") return respond(await owner.runs(botId, request.headers.get("x-bindu-visible") === "1"));
+            if (method === "GET") return respond(await owner.runs(
+              botId, request.headers.get("x-bindu-visible") === "1", url.searchParams.get("include") === "events",
+            ));
             if (method === "POST") {
               if (request.headers.get("content-type")?.startsWith("multipart/form-data")) {
                 if (!(await owner.bots()).some(bot => bot.id === botId)) return notFound();

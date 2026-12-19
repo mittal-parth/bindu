@@ -235,6 +235,50 @@ test("fixture inbox connection persists, and sign-out protects the conversation 
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
 });
 
+test("reload and bot switches show the complete history at the bottom on the first frame", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 650 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await signIn(page);
+  const names = ["Notes archive", "Travel archive"];
+  for (const name of names) {
+    await createBot(page, name);
+    await send(page, Array.from({ length: 28 }, (_, i) => `Line ${i + 1}`).join("\n"));
+    await expect(page.getByTestId("assistant-reply")).toHaveCount(1);
+    await expect(page.getByTestId("turn-activity")).toHaveCount(0);
+    await send(page, `Latest in ${name}`);
+    await expect(page.getByTestId("assistant-reply")).toHaveCount(2);
+    await expect(page.getByTestId("turn-activity")).toHaveCount(0);
+  }
+
+  // Capture the first visible frame of each transcript, before late replies can move it.
+  await page.addInitScript(() => {
+    function measureHistory() {
+      const log = document.querySelector<HTMLElement>('[role="log"] > div');
+      if (log && !log.dataset.openingGap && log.querySelector("article") && log.checkVisibility({ visibilityProperty: true })) {
+        log.dataset.openingGap = String(log.scrollHeight - log.clientHeight - log.scrollTop);
+        log.dataset.openingHeight = String(log.scrollHeight);
+        log.dataset.openingReplies = String(log.querySelectorAll('[data-testid="assistant-reply"]').length);
+      }
+      requestAnimationFrame(measureHistory);
+    }
+    requestAnimationFrame(measureHistory);
+  });
+  async function checkOpening(name: string) {
+    const chat = page.getByRole("region", { name: `Chat with ${name}` });
+    const scroller = chat.getByRole("log").locator(":scope > div").first();
+    await expect(chat.getByTestId("assistant-reply").last()).toHaveText(`I received your message: Latest in ${name}`);
+    await expect(scroller).toHaveAttribute("data-opening-gap", /^[01]$/);
+    await expect(scroller).toHaveAttribute("data-opening-replies", "2");
+    expect(await scroller.evaluate(el => el.scrollHeight - Number(el.dataset.openingHeight))).toBe(0);
+  }
+  await page.reload();
+  await checkOpening(names[1]);
+  for (const name of names) {
+    await page.getByRole("link", { name: new RegExp(name) }).click();
+    await checkOpening(name);
+  }
+});
+
 test("long chat bubbles stay separated and the hidden transcript scrollbar still scrolls", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 650 });
   await page.emulateMedia({ colorScheme: "dark" });
@@ -259,22 +303,6 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   const scroller = transcript.locator(":scope > div").first();
   await expect(scroller).toHaveCSS("scrollbar-width", "none");
   const distanceFromBottom = () => scroller.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
-  await expect.poll(distanceFromBottom).toBeLessThan(2);
-  // Sample the first overflowing frame, before a scroll animation could finish.
-  await page.addInitScript(() => {
-    function measureHistory() {
-      const log = document.querySelector('[role="log"] > div');
-      if (!log || log.scrollHeight <= log.clientHeight) {
-        requestAnimationFrame(measureHistory);
-        return;
-      }
-      log.setAttribute("data-opening-gap", String(log.scrollHeight - log.clientHeight - log.scrollTop));
-    }
-    requestAnimationFrame(measureHistory);
-  });
-  await page.reload();
-  await expect(scroller).toHaveAttribute("data-opening-gap", /^[01]$/);
-  await expect(reply).toBeVisible();
   await expect.poll(distanceFromBottom).toBeLessThan(2);
   await expect(user).toHaveCSS("font-size", "15px");
   await expect(reply).toHaveCSS("font-size", "15px");
@@ -741,8 +769,10 @@ test("answer a pending question after reload and keep the response in the same t
   await send(page, "/ask Would you like a shorter summary?");
   const card = page.getByRole("form", { name: "Answer question" });
   await expect(card).toBeVisible();
+  const resumed = page.waitForRequest("**/runs/*/events?cursor=*");
   await page.reload();
   await expect(card.getByText("Would you like a shorter summary?")).toBeVisible();
+  expect(Number((await resumed).headers()["last-event-id"])).toBeGreaterThan(0);
   await capture(card, "question.png");
   const draft = page.getByRole("textbox", { name:"Message" });
   await draft.fill("Unsent draft");

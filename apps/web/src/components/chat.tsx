@@ -5,7 +5,7 @@ import { Dictation } from "./dictation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, Mic, Paperclip, X, LoaderCircle, Monitor, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message } from "@/lib/api";
-import type { Approval, Bot, BotScreen, Run, UserQuestion, QuestionAnswer } from "@/lib/contracts";
+import type { Approval, Bot, BotScreen, ChatRun, Run, UserQuestion, QuestionAnswer } from "@/lib/contracts";
 import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotPortrait } from "./bindu-art";
 import { BotAvatar } from "./bot-avatar";
@@ -23,7 +23,7 @@ import { Message, MessageContent, MessageResponse } from "./ai-elements/message"
 
 export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, onPreview }: { header: ReactNode; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void; onPreview: (preview: string) => void }) {
   const chat = useRef<HTMLElement>(null);
-  const [runs, setRuns] = useState<Run[]>();
+  const [runs, setRuns] = useState<ChatRun[]>();
   const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string>();
@@ -52,20 +52,21 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
     });
   }, [prompt]);
   const path = `${botPath(bot.id)}/runs`;
-  // Poll only the inexpensive run index, so a newly fired schedule appears
-  // even if the conversation is already open. Each run's events use SSE.
+  // Open with the complete transcript. Poll only the run index for new scheduled turns.
   useEffect(() => {
     const controller = new AbortController();
     let inFlight = false;
+    let loaded = false;
     async function load() {
       if (inFlight) return;
       inFlight = true;
       try {
         const visible = document.visibilityState === "visible" && document.hasFocus()
           && chat.current && getComputedStyle(chat.current).visibility === "visible";
-        const rows = await api.json<Run[]>(path, {
+        const rows = await api.json<ChatRun[]>(loaded ? path : `${path}?include=events`, {
           signal: controller.signal, headers: visible ? { "X-Bindu-Visible": "1" } : {},
         });
+        loaded = true;
         if (!controller.signal.aborted) setRuns((existing) => {
           // A response started before POST may omit the newly acknowledged run.
           const byId = new Map((existing ?? []).map((run) => [run.id, run]));
@@ -224,7 +225,7 @@ function ThinkingIndicator({ bot, state, label, children }: { bot: Bot; state: "
   </div>;
 }
 
-function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: Run; onImage: (path: string) => void }) {
+function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: ChatRun; onImage: (path: string) => void }) {
   const { events, connection, failure } = useRunEvents(api, run);
   const [actionError, setActionError] = useState<string>();
   const [stopping, setStopping] = useState(false);
@@ -263,7 +264,7 @@ function RunCard({ api, bot, run, onImage }: { api: ApiClient; bot: Bot; run: Ru
         {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
           {run.imageIds.map((id,index) => {
             const path = `${botPath(bot.id)}/images/${id}`;
-            return <button key={id} type="button" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
+            return <button key={id} type="button" className="size-24 overflow-hidden" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
               <PrivateImage api={api} path={path} label={`Attachment ${index+1}`} className="size-24 rounded-lg object-cover" />
             </button>;
           })}

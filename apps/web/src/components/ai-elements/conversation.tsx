@@ -27,13 +27,13 @@ export const ConversationContent = ({
   className,
   ...props
 }: ConversationContentProps) => {
-  const { scrollRef } = useStickToBottomContext();
+  const { scrollRef, state } = useStickToBottomContext();
   // The library schedules even instant scrolling for the next frame.
   // Position saved messages before their first paint.
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [scrollRef]);
+    if (scroller) scroller.scrollTop = state.targetScrollTop;
+  }, [scrollRef, state]);
 
   return (
     <StickToBottom.Content

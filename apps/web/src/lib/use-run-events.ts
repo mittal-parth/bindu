@@ -2,15 +2,21 @@
 /** Every run subscribes from its own cursor. Reconnect never resends the prompt. */
 import { useEffect, useState } from "react";
 import { type ApiClient, ApiError, mergeEvents, readEvents, runPath } from "./api";
-import type { Run, RunEvent, RunStatus } from "./contracts";
+import type { ChatRun, RunEvent, RunStatus } from "./contracts";
 export const terminalStatuses = new Set<RunStatus>(["completed", "failed", "cancelled", "interrupted"]);
-export function useRunEvents(api: ApiClient, run: Run) {
-  const [events, setEvents] = useState<RunEvent[]>([]);
-  const [connection, setConnection] = useState<"connecting" | "connected" | "reconnecting" | "unavailable">("connecting");
+export function useRunEvents(api: ApiClient, run: ChatRun) {
+  // Keep the opening cursor when later index polls replace the run's metadata.
+  const [snapshot] = useState(() => ({
+    cursor: run.events?.at(-1)?.id ?? 0,
+    complete: !!run.events && terminalStatuses.has(run.status),
+  }));
+  const [events, setEvents] = useState<RunEvent[]>(run.events ?? []);
+  const [connection, setConnection] = useState<"connecting" | "connected" | "reconnecting" | "unavailable">(snapshot.complete ? "connected" : "connecting");
   const [failure, setFailure] = useState<string>();
   useEffect(() => {
+    if (snapshot.complete) return;
     const controller = new AbortController();
-    let cursor = 0;
+    let cursor = snapshot.cursor;
     let failures = 0;
     let terminal = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -59,6 +65,6 @@ export function useRunEvents(api: ApiClient, run: Run) {
     }
     void listen();
     return () => { controller.abort(); clearTimeout(retryTimer); };
-  }, [api, run.id, run.botId]);
+  }, [api, run.id, run.botId, snapshot]);
   return { events, connection, failure };
 }

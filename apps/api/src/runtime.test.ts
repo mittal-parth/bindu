@@ -80,6 +80,9 @@ test("native actor persists streamed events after HTTP acknowledgment and isolat
   const all = await events(await request(`${path}/${run.id}/events`));
   expect(all.map(e=>e.type)).toEqual(["status","status","text","text","status"]);
   expect(all.filter(e=>e.type==="text").map(e=>e.text).join("")).toBe("I received your message: hello");
+  expect(await parsed(await request(path+"?include=events"))).toEqual([{ ...run, status:"completed", events:all }]);
+  expect(await parsed(await request(path))).toEqual([{ ...run, status:"completed" }]);
+  expect((await request(path+"?include=events","GET",undefined,"fixture-bob")).status).toBe(404);
   expect(await events(await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-alice",all[1].id))).toEqual(all.slice(2));
   expect((await request(`${path}/${run.id}/events`,"GET",undefined,"fixture-bob")).status).toBe(404);
   expect((await request(`${path}/${run.id}/cancel`,"POST",undefined,"fixture-bob")).status).toBe(404);
