@@ -1,5 +1,6 @@
 /** The public tour is usable before login and never starts a real bot run. */
 import { expect, test } from "@playwright/test";
+import { finishSignIn } from "./sign-in";
 
 test("home stays public and Get started opens chat after sign-in", async ({ page }) => {
   await page.goto("/");
@@ -15,7 +16,7 @@ test("home stays public and Get started opens chat after sign-in", async ({ page
   await page.getByRole("link", { name: "Get started" }).last().click();
   await expect(page.getByRole("button", { name: "Continue as Alice" })).toBeVisible();
   await page.getByRole("button", { name: "Continue as Alice" }).click();
-  await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
+  await finishSignIn(page);
   await expect(page).toHaveURL("/bots");
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("team of bots");
@@ -261,4 +262,42 @@ test("the illustrated bento leads to eight local app workflows", async ({ page }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   }
   expect(requests).toEqual([]);
+});
+
+test("first sign-in shows a skippable example and device setup once per account", async ({ page }) => {
+  await page.route("**/api/bindu/bots", route => route.fulfill({ json: [] }));
+  await page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "iPhone" }));
+  async function checkWidths() {
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 375, 414, 768]) {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await page.locator("main button, main a").evaluateAll(elements =>
+        elements.every(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth))).toBe(true);
+    }
+  }
+
+  await page.goto("/sign-in");
+  await checkWidths();
+  await page.getByRole("button", {name:"Continue as Alice"}).click();
+  await page.getByRole("button", {name:"Travel"}).click();
+  await expect(page.getByText(/How about Mysuru/)).toBeVisible();
+  await checkWidths();
+  await page.getByRole("button", {name:"Continue", exact:true}).click();
+  await expect(page.getByText("Add to Home Screen", {exact:true})).toBeVisible();
+  await expect(page.getByRole("button", {name:"Turn on notifications"})).toHaveCount(0);
+  await checkWidths();
+  await page.getByRole("button", {name:"Create my first bot"}).click();
+  await expect(page.getByRole("dialog", {name:"New bot"})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("navigation", { name:"Bots" })).toBeVisible();
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Sign out"}).click();
+  await expect(page).toHaveURL("/");
+  await page.goto("/sign-in");
+  await page.getByRole("button", {name:"Continue as Bob"}).click();
+  await page.getByRole("button", {name:"Skip"}).click();
+  await expect(page.getByRole("navigation", {name:"Bots"})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("navigation", {name:"Bots"})).toBeVisible();
 });

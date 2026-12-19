@@ -2,7 +2,8 @@
 import { useEffect, useRef } from "react";
 
 /** Move just the inked eyes in SVG units, so the glance scales with each illustration. */
-function followPointer(sky: HTMLElement) {
+export function followPointer(sky: HTMLElement | null) {
+  if (!sky) return;
   const faces = Array.from(sky.querySelectorAll<SVGGElement>(".bot-eyes"));
   let frame = 0;
 

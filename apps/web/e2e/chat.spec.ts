@@ -1,5 +1,6 @@
 /** Ported product assertions from Companion's chat tests to the durable Bindu API. */
 import { expect, test, type CDPSession, type Locator, type Page } from "@playwright/test";
+import { signIn } from "./sign-in";
 import { avatarColors } from "@bindu/contracts/avatar";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,11 +12,6 @@ async function capture(target: Page | Locator, name: string) {
   await target.screenshot({ path: join(directory, name), animations: "disabled" });
 }
 
-async function signIn(page: Page, user = "Alice") {
-  await page.goto("/sign-in");
-  await page.getByRole("button", { name: `Continue as ${user}` }).click();
-  await expect(page.getByRole("navigation", { name: "Bots" })).toBeVisible();
-}
 async function createBot(page: Page, name: string, color?: string) {
   await expect(page.getByRole("button", { name: /^(New bot|Create a bot)$/i })).toHaveCount(1);
   await page.getByRole("navigation", { name: "Bots" }).getByRole("button", { name: "New bot", exact: true }).click();
@@ -580,12 +576,16 @@ test("only the hovered avatar reacts across sign-in, bot list, chat and schedule
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/sign-in");
-  const signInAvatars = page.locator("main [data-shape]");
+  const signInAvatars = page.locator(".welcome-field .doodle");
   await expect(page.locator(".bindu-mark")).toHaveCSS("background-image", /bindu\.svg/);
-  await expect(signInAvatars).toHaveCount(2);
-  await expect(signInAvatars.first()).toHaveAttribute("data-shape", "cat");
-  await expect(signInAvatars.last()).toHaveAttribute("data-shape", "barbell");
-  await expect(signInAvatars.last().locator("canvas")).toBeVisible();
+  await expect(signInAvatars).toHaveCount(3);
+  const doodleEyes = signInAvatars.locator(".bot-eyes");
+  await signInAvatars.first().hover();
+  await expect(doodleEyes.first()).not.toHaveCSS("translate", "none");
+  await expect(doodleEyes.nth(1)).toHaveCSS("translate", "none");
+  await expect(doodleEyes.last()).toHaveCSS("translate", "none");
+  await page.mouse.move(1, 1);
+  await expect(doodleEyes.first()).toHaveCSS("translate", "none");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
   async function checkMovement(avatar: Locator, neighbors: Locator[] = []) {
@@ -608,7 +608,6 @@ test("only the hovered avatar reacts across sign-in, bot list, chat and schedule
     expect(await others()).toEqual(before);
   }
 
-  await checkMovement(signInAvatars.first(), [signInAvatars.last()]);
   await page.setViewportSize({ width: 1100, height: 700 });
   await capture(page, "sign-in-avatars.png");
   await signIn(page);
@@ -769,11 +768,18 @@ test.describe("mobile navigation", () => {
     await draft.blur();
     const box = (await assistant.boundingBox())!;
     const x = box.x + 70, y = box.y + box.height / 2;
+    await page.evaluate(() => {
+      navigator.vibrate = pattern => {
+        if (pattern !== 0) document.body.dataset.taps = String(Number(document.body.dataset.taps ?? 0) + 1);
+        return true;
+      };
+    });
     await swipe(client, x, y, 30, 0);
     await swipe(client, x, y, 10, 100);
     await expect(preview).toHaveCount(0);
     await swipe(client, x, y, 110, 4);
     await expect(preview).toContainText("Gesture assistant");
+    await expect(page.locator("body")).toHaveAttribute("data-taps", "1");
     await expect(page.getByRole("navigation", { name:"Bots" })).toBeHidden();
     await expect(draft).toBeFocused();
     await expect(draft).toHaveValue("Unsent draft");
@@ -783,6 +789,7 @@ test.describe("mobile navigation", () => {
     await swipe(client, user.x + user.width / 2, user.y + user.height / 2, -110, 0);
     await expect(preview).toContainText("You");
     await expect(preview).not.toContainText("Gesture assistant");
+    await expect(page.locator("body")).toHaveAttribute("data-taps", "2");
     await expect(page.getByRole("complementary", {name:"Schedules"})).toBeHidden();
     await page.getByRole("button", {name:"Cancel reply"}).tap();
     await expect(draft).toHaveValue("Unsent draft");
@@ -843,15 +850,32 @@ test.describe("mobile navigation", () => {
     await expect(nav.getByRole("button", { name: "Close navigation" })).toHaveCount(0);
     expect(await add.boundingBox()).toMatchObject({ x: 334, y: 12 });
     const bottom = (await search.boundingBox())!;
-    expect(bottom.y + bottom.height).toBeGreaterThan(820);
-    expect((await nav.getByRole("button", { name: "Connections" }).boundingBox())?.y).toBe(bottom.y);
+    const inset = 390 - bottom.x - bottom.width;
+    expect(inset).toBeGreaterThanOrEqual(24);
+    expect(844 - bottom.y - bottom.height).toBeCloseTo(inset, 0);
+    const apps = (await nav.getByRole("button", { name: "Connections" }).boundingBox())!;
+    expect(apps.x).toBeCloseTo(inset, 0);
+    expect(apps.y).toBe(bottom.y);
+    await page.evaluate(() => { delete document.body.dataset.vibrated; });
     await profile.click();
+    await expect(page.locator("body")).toHaveAttribute("data-vibrated", "true");
     await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
     await page.keyboard.press("Escape");
     await search.fill("missing-bot");
     await expect(nav.getByText("No matching bots")).toBeVisible();
     await search.fill("POCKET");
-    await nav.getByRole("link", { name: /Pocket assistant/ }).and(nav.locator('[aria-current="page"]')).click();
+    await page.evaluate(() => { delete document.body.dataset.vibrated; });
+    await pocket.click();
+    await expect(page.locator("body")).toHaveAttribute("data-vibrated", "true");
+    const composer = (await page.locator(".composer").boundingBox())!;
+    expect(composer.x).toBeCloseTo(inset, 0);
+    expect(composer.height).toBeLessThanOrEqual(52);
+    expect(844 - composer.y - composer.height).toBeCloseTo(inset, 0);
+    await page.evaluate(() => { delete document.body.dataset.vibrated; });
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Attach images" }).tap();
+    await (await chooser).setFiles([]);
+    await expect(page.locator("body")).toHaveAttribute("data-vibrated", "true");
     await expect(draft).toHaveValue("Unsent draft");
     await page.getByRole("button", { name: "Open navigation" }).click();
     await nav.getByRole("button", { name: "Connections" }).click();
