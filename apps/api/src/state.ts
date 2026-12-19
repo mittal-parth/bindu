@@ -1,5 +1,6 @@
 import { newPushState, queuePush, type PushState } from "./push.js";
 import { randomUUID } from "node:crypto";
+import { messageParts, type ReplyTarget, type ReplyQuote } from "@bindu/contracts";
 import type { Approval, QuestionAnswer, Bot, BotScreen, ChatCursor, ChatPage, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
 
 export type UsageReceipt = { id: string; at: number; botId: string; input: number; output: number };
@@ -61,9 +62,24 @@ export function setStatus(state: OwnerState, run: Run, status: RunStatus) {
   queuePush(state, run);
 }
 
-export function enqueue(state: OwnerState, botId: string, prompt: string, imageIds?: string[]): Run {
+/** Resolve only messages from this bot and keep a bounded snapshot across history pages. */
+export function resolveReply(state: OwnerState, botId: string, target: ReplyTarget): ReplyQuote | undefined {
+  const { runId, eventId } = target;
+  const source = state.runs.find(run => run.botId === botId && run.id === runId);
+  if (!source) return;
+  let text = source.prompt || "Image";
+  if (eventId !== undefined) {
+    const parts = messageParts(state.events.filter(event => event.runId === runId));
+    const part = parts.find(item => "eventId" in item && item.eventId === eventId);
+    if (!part || !("text" in part)) return;
+    text = part.text;
+  }
+  return { ...target, text: text.length > 2000 ? text.slice(0, 2000) + "…" : text };
+}
+
+export function enqueue(state: OwnerState, botId: string, prompt: string, imageIds?: string[], replyTo?: ReplyQuote): Run {
   if (!state.bots.some((bot) => bot.id === botId)) throw new Error("Bot not found");
-  const run: Run = { id: randomUUID(), botId, prompt, ...(imageIds?.length ? {imageIds} : {}), createdAt: new Date().toISOString(), status: "queued" };
+  const run: Run = { id: randomUUID(), botId, prompt, ...(replyTo ? { replyTo } : {}), ...(imageIds?.length ? {imageIds} : {}), createdAt: new Date().toISOString(), status: "queued" };
   state.runs.push(run);
   emit(state, run.id, { type: "status", status: "queued" });
   return run;
@@ -103,11 +119,16 @@ export function readHistory(state: OwnerState, botId: string, cursor?: ChatCurso
   const runs: Run[] = [];
   const limit = 20;
   let before: string | undefined;
+  // Preserve the first turn's timestamp grouping when the previous page is prepended.
+  let previousCreatedAt: string | undefined;
   for (let i = forward ? index + 1 : index - 1; i >= 0 && i < state.runs.length; i += forward ? 1 : -1) {
     const run = state.runs[i];
     if (run.botId !== botId) continue;
     if (runs.length === limit) {
-      if (!forward) before = runs.at(-1)!.id;
+      if (!forward) {
+        before = runs.at(-1)!.id;
+        previousCreatedAt = run.createdAt;
+      }
       break;
     }
     runs.push(run);
@@ -116,7 +137,7 @@ export function readHistory(state: OwnerState, botId: string, cursor?: ChatCurso
   if (!forward) runs.reverse();
   const events = new Map<string, RunEvent[]>(runs.map(run => [run.id, []]));
   for (const event of state.events) events.get(event.runId)?.push(event);
-  return { runs: runs.map(run => ({ ...run, events: events.get(run.id) })), before };
+  return { runs: runs.map(run => ({ ...run, events: events.get(run.id) })), before, previousCreatedAt };
 }
 
 export function readEvents(state: OwnerState, botId: string, runId: string, cursor: number) {

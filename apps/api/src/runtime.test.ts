@@ -9,7 +9,7 @@ import * as metering from "./usage.js";
 import * as pi from "./pi.js";
 import { registry } from "./actor.js";
 import { createHandler } from "./http.js";
-import type { Bot, Run, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
+import type { Bot, Run, ReplyTarget, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
 
 // Never contact a push provider from the local actor suite.
 vi.mock("web-push", async importOriginal => ({
@@ -192,6 +192,39 @@ async function pictures(count: number, prompt = "") {
   for (let i=0; i<count; i++) form.append("images",new Blob([new Uint8Array(data)],{type:"image/png"}),"sample.png");
   return form;
 }
+
+test("only a message from the same conversation can be quoted with an upload", async () => {
+  const bot = await parsed<Bot>(await request("bots","POST",{name:"Replies"}));
+  const other = await parsed<Bot>(await request("bots","POST",{name:"Other"}));
+  const path = `bots/${bot.id}/runs`;
+  const source = await parsed<Run>(await request(path, "POST", {prompt:"Original"}));
+  const replyTo = { runId:source.id };
+  expect((await request(`bots/${other.id}/runs`, "POST", {prompt:"Reply", replyTo})).status).toBe(404);
+  expect((await request(path, "POST", {prompt:"Reply", replyTo:{...replyTo, text:"Spoof"}})).status).toBe(400);
+  const upload = await pictures(1);
+  upload.append("replyTo", JSON.stringify(replyTo));
+  const reply = await parsed<Run>(await request(path, "POST", upload));
+  expect(reply.replyTo).toEqual({ ...replyTo, text:"Original" });
+  expect(reply.imageIds).toHaveLength(1);
+});
+
+test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live reply refers to the selected earlier message", async () => {
+  process.env.BINDU_MODEL_PROVIDER = "sarvam";
+  try {
+    const bot = await parsed<Bot>(await request("bots","POST",{name:"Reply smoke"}));
+    const path = `bots/${bot.id}/runs`;
+    async function turn(prompt: string, replyTo?: ReplyTarget) {
+      const run = await parsed<Run>(await request(path,"POST",{prompt, replyTo}));
+      const journal = await events(await request(`${path}/${run.id}/events`));
+      expect(journal.at(-1)).toMatchObject({type:"status", status:"completed"});
+      return {run, text:journal.filter(e => e.type === "text").map(e => e.text).join("")};
+    }
+    const first = await turn("My color is saffron. Reply only OK.");
+    await turn("My color is now blue. Reply only OK.");
+    const reply = await turn("What color was in the quoted message? Reply with one word.", {runId:first.run.id});
+    expect(reply.text).toMatch(/saffron/i);
+  } finally { process.env.BINDU_MODEL_PROVIDER = "fixture"; }
+}, 120_000);
 
 test("image-only runs keep ten private images and reject invalid uploads",async()=>{
   const bot=await parsed<Bot>(await request("bots","POST",{name:"Pictures"}));

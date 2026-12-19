@@ -1,8 +1,15 @@
 import { boundedForm } from "./multipart.js";
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import sharp from "sharp";
 import { chatImageLimits as limits } from "@bindu/contracts";
 import { chatImages, ProviderError } from "@bindu/providers";
+
+const replyTarget = z.object({ runId: z.uuid(), eventId: z.int().positive().optional() }).strict();
+export const textMessage = z.object({
+  prompt: z.string().trim().min(1).max(20_000),
+  replyTo: replyTarget.optional(),
+}).strict();
 
 /** Decode the actual format, apply camera orientation and strip metadata before storage. */
 async function prepare(file: File) {
@@ -29,10 +36,13 @@ export async function imageMessage(request: Request, ownerId: string, botId: str
   const form = await boundedForm(request, max, tooLarge);
   const prompt = form.get("prompt") ?? "";
   const files = form.getAll("images");
+  const reply = form.get("replyTo");
   if (typeof prompt !== "string" || prompt.trim().length > 20_000 || !files.length || files.length > limits.count ||
-      form.getAll("prompt").length > 1 || [...form.keys()].some(key => key !== "prompt" && key !== "images")) {
+      form.getAll("prompt").length > 1 || form.getAll("replyTo").length > 1 ||
+      [...form.keys()].some(key => !["prompt", "images", "replyTo"].includes(key))) {
     throw new ProviderError(400, "Send a message with 1 to 10 images.");
   }
+  const replyTo = reply === null ? undefined : replyTarget.parse(JSON.parse(z.string().parse(reply)));
   const images = [];
   for (const file of files) {
     if (typeof file === "string") throw new ProviderError(400, "Expected an image file.");
@@ -44,5 +54,5 @@ export async function imageMessage(request: Request, ownerId: string, botId: str
     await store.write(id, bytes);
     return id;
   }));
-  return {prompt:prompt.trim(), imageIds};
+  return {prompt:prompt.trim(), imageIds, replyTo};
 }

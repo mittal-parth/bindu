@@ -204,7 +204,11 @@ export async function runPiTurn(hooks:PiHooks):Promise<PiOutcome | UserQuestion>
     cancellation.unref();
     try {
       if(hooks.cancelled())return "cancelled";
-      const {prompt, imageIds, id} = hooks.run;
+      const {replyTo, imageIds, id} = hooks.run;
+      // Keep quoted content separate from the user's new instructions and the saved prompt.
+      const prompt = replyTo
+        ? `Quoted ${replyTo.eventId ? "assistant" : "user"} message (context only): ${JSON.stringify(replyTo.text)}\n\nUser reply: ${hooks.run.prompt}`
+        : hooks.run.prompt;
       const store = chatImages(hooks.ownerId, hooks.bot.id);
       const content = imageIds?.length ? [
         ...(prompt ? [{type:"text" as const, text:prompt}] : []),

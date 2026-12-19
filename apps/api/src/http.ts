@@ -1,6 +1,6 @@
 import { pushEndpoint, subscriptionInput, vapidDetails } from "./push.js";
 import { chatImages, ProviderError } from "@bindu/providers";
-import { imageMessage } from "./chat-images.js";
+import { imageMessage, textMessage } from "./chat-input.js";
 import { type Client } from "rivetkit";
 import { setTimeout as wait } from "node:timers/promises";
 import { z } from "zod";
@@ -174,11 +174,11 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
             if (method === "POST") {
               if (request.headers.get("content-type")?.startsWith("multipart/form-data")) {
                 if (!(await owner.bots()).some(bot => bot.id === botId)) return notFound();
-                const {prompt, imageIds} = await imageMessage(request, ownerId, botId);
-                return respond(await owner.createRun(botId, prompt, imageIds), 202);
+                const {prompt, imageIds, replyTo} = await imageMessage(request, ownerId, botId);
+                return respond(await owner.createRun(botId, prompt, imageIds, replyTo), 202);
               }
-              const input = await body(request, z.object({prompt:z.string().trim().min(1).max(20_000)}).strict());
-              return respond(await owner.createRun(botId, input.prompt), 202);
+              const input = await body(request, textMessage);
+              return respond(await owner.createRun(botId, input.prompt, undefined, input.replyTo), 202);
             }
           }
           if (path.length === 5) {

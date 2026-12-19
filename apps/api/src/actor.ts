@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
 import { db, type RawAccess } from "rivetkit/db";
-import type { Approval, QuestionAnswer, Bot, BrowserSession, Artifact, ChatCursor } from "../../../packages/contracts/src/index.js";
+import type { Approval, QuestionAnswer, Bot, BrowserSession, Artifact, ChatCursor, ReplyTarget } from "../../../packages/contracts/src/index.js";
 import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
-import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readHistory, readEvents, setStatus, terminal } from "./state.js";
+import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readHistory, readEvents, resolveReply, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
@@ -138,9 +138,11 @@ export const owner = actor({
       if (page && visible && !(cursor && "before" in cursor)) c.vars.viewed[botId] = c.state.nextEventId - 1;
       return page;
     },
-    createRun: async (c, botId: string, prompt: string, imageIds?: string[]) => {
+    createRun: async (c, botId: string, prompt: string, imageIds?: string[], target?: ReplyTarget) => {
       if (!c.state.bots.some((bot) => bot.id === botId)) return null;
-      const run = enqueue(c.state, botId, prompt, imageIds);
+      const replyTo = target && resolveReply(c.state, botId, target);
+      if (target && !replyTo) return null;
+      const run = enqueue(c.state, botId, prompt, imageIds, replyTo);
       c.log.info({msg:"Run admitted",runId:run.id,status:"queued"});
       await c.saveState({ immediate: true });
       await c.schedule.after(10, "pump");

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { CronExpressionParser } from "cron-parser";
-import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readHistory, readEvents, setStatus } from "./state.js";
+import { answerQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, newOwnerState, readHistory, readEvents, resolveReply, setStatus } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 import { verifyOwner } from "./auth.js";
 
@@ -12,6 +12,21 @@ function seed() {
 }
 
 describe("durable state", () => {
+  test("a reply quotes exactly one bubble even across a question", () => {
+    const state = seed();
+    const runId = enqueue(state, "bot-a", "Start").id;
+    const eventId = state.nextEventId;
+    emit(state, runId, { type:"text", text:"First" });
+    emit(state, runId, { type:"text", text:" part" });
+    emit(state, runId, { type:"question", question:{id:"q", question:"Continue?", options:["Yes"], multiple:false} });
+    emit(state, runId, { type:"text", text:"Last" });
+    expect(resolveReply(state, "bot-a", { runId })?.text).toBe("Start");
+    expect(resolveReply(state, "bot-a", { runId, eventId })?.text).toBe("First part");
+    expect(resolveReply(state, "bot-a", { runId, eventId:eventId+1 })).toBeUndefined();
+    expect(resolveReply(state, "bot-a", { runId, eventId:eventId+3 })?.text).toBe("Last");
+    expect(resolveReply(state, "bot-b", { runId, eventId })).toBeUndefined();
+  });
+
   test("the screen follows browser events across turns within one bot", () => {
     const state = seed();
     expect(botScreen(state, "unknown")).toBeNull();
@@ -52,6 +67,7 @@ describe("durable state", () => {
       return run;
     });
     const newest = readHistory(state, "bot-a")!;
+    expect(newest.previousCreatedAt).toBe(turns.at(-21)!.createdAt);
     expect(newest.runs.map(run => run.id)).toEqual(turns.slice(-20).map(run => run.id));
     expect(newest.runs.every(run => run.events?.length === 2 && run.events.every(e => e.runId === run.id))).toBe(true);
     const added = enqueue(state, "bot-a", "new");

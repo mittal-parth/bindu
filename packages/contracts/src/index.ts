@@ -4,10 +4,13 @@ import type { BotAvatar } from "./avatar.js";
 export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar };
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
 export const chatImageLimits = { count: 10, bytes: 5 * 1024 * 1024, types: ["image/jpeg", "image/png", "image/webp"] };
-export type Run = { id: string; botId: string; prompt: string; imageIds?: string[]; status: RunStatus; createdAt: string };
+/** A prompt belongs to the run itself. An assistant bubble starts at its first text event. */
+export type ReplyTarget = { runId: string; eventId?: number };
+export type ReplyQuote = ReplyTarget & { text: string };
+export type Run = { id: string; botId: string; prompt: string; replyTo?: ReplyQuote; imageIds?: string[]; status: RunStatus; createdAt: string };
 /** Newly acknowledged turns stream from scratch. History pages include saved events. */
 export type ChatRun = Run & { events?: RunEvent[] };
-export type ChatPage = { runs: ChatRun[]; before?: string };
+export type ChatPage = { runs: ChatRun[]; before?: string; previousCreatedAt?: string };
 export type ChatCursor = { before: string } | { after: string };
 export type UserQuestion = { id: string; question: string; options: string[]; multiple: boolean };
 export type QuestionAnswer = { choices: string[]; custom?: string };
@@ -46,6 +49,19 @@ export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "artifact"; artifact: Artifact }
   | { type: "error"; message: string }
 );
+
+/** Use the same bubble boundaries for streaming, history and resolving a reply. */
+export function messageParts(events: RunEvent[]) {
+  const parts: (UserQuestion | { eventId: number; at: string; text: string })[] = [];
+  for (const event of events) {
+    if (event.type === "question") parts.push(event.question);
+    if (event.type !== "text") continue;
+    const previous = parts.at(-1);
+    if (previous && "text" in previous) previous.text += event.text;
+    else parts.push({ eventId: event.id, at: event.at, text: event.text });
+  }
+  return parts;
+}
 
 /** Rounded shares of the weekly allowance. Exact metering stays on the server. */
 export type PlanPercent = number | "<0.1";
