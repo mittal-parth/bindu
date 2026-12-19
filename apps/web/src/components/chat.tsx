@@ -119,21 +119,22 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, o
     }} aria-label={`Chat with ${bot.name}`} className={`relative flex min-w-0 flex-1 flex-col ${showDetails ? "max-md:invisible" : ""}`}>
     {header}
     <Conversation className="min-h-0">
-      {runs?.length === 0 && !pending ? <ConversationEmptyState className="overflow-y-auto px-5 pt-20">
+      {runs === undefined && !pending ? (
+        !error && <p className="chat-loading pt-20 text-center text-sm text-muted-foreground">Loading conversation…</p>
+      ) : runs?.length === 0 && !pending ? <ConversationEmptyState className="overflow-y-auto px-5 pt-20">
         <div className="my-auto w-full max-w-lg">
           <BotPortrait><BotAvatar avatar={bot.avatar ?? defaultAvatar} size={104} /></BotPortrait>
           <h2 className="greeting pt-3">Say hello to {bot.name}</h2>
           <p className="mx-auto mt-3 max-w-sm text-pretty text-[15px] text-muted-foreground">Ask a question or schedule a task. Your bot can keep working after you close this tab.</p>
         </div>
       </ConversationEmptyState> :
-        <ConversationContent scrollClassName="overflow-auto scroll-pt-20 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-3xl gap-6 px-4 pt-20 pb-5" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
-          {runs === undefined && !error && <p className="chat-loading text-center text-sm text-muted-foreground">Loading conversation…</p>}
+        <ConversationContent scrollClassName="overflow-auto scroll-pt-20 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-4xl gap-6 px-4 pt-20 pb-5" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
           {runs?.map((run) => <RunCard key={run.id} api={api} bot={bot} run={run} onImage={setPreview} />)}
           {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
         </ConversationContent>}
       <ConversationScrollButton aria-label="Scroll to latest message" />
     </Conversation>
-    <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-6">
+    <div className="mx-auto w-full max-w-4xl shrink-0 px-3 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4 sm:pb-6">
       {error && <p role="alert" className="mb-2 text-sm text-destructive">{error}</p>}
       <form onSubmit={send} className="composer flex flex-wrap items-end gap-1 border bg-card p-1.5">
         {files.length > 0 && <div className="flex w-full gap-2 overflow-x-auto p-1">

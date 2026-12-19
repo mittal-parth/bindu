@@ -260,6 +260,24 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   await expect(scroller).toHaveCSS("scrollbar-width", "none");
   const distanceFromBottom = () => scroller.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
   await expect.poll(distanceFromBottom).toBeLessThan(2);
+  // Sample the first overflowing frame, before a scroll animation could finish.
+  await page.addInitScript(() => {
+    function measureHistory() {
+      const log = document.querySelector('[role="log"] > div');
+      if (!log || log.scrollHeight <= log.clientHeight) {
+        requestAnimationFrame(measureHistory);
+        return;
+      }
+      log.setAttribute("data-opening-gap", String(log.scrollHeight - log.clientHeight - log.scrollTop));
+    }
+    requestAnimationFrame(measureHistory);
+  });
+  await page.reload();
+  await expect(scroller).toHaveAttribute("data-opening-gap", /^[01]$/);
+  await expect(reply).toBeVisible();
+  await expect.poll(distanceFromBottom).toBeLessThan(2);
+  await expect(user).toHaveCSS("font-size", "15px");
+  await expect(reply).toHaveCSS("font-size", "15px");
   await transcript.hover();
   await page.mouse.wheel(0, -400);
   const latest = page.getByRole("button", { name: "Scroll to latest message" });
@@ -274,7 +292,7 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   await expect(transcript.getByTestId("assistant-reply")).toHaveCount(2);
   await expect(transcript.getByTestId("turn-activity")).toHaveCount(0);
 
-  async function checkBubbleLayout(widthFraction: number, desktopCap = Infinity) {
+  async function checkBubbleLayout(widthFraction: number) {
     // Read all positions in one frame while the transcript may still be scrolling.
     const { row, right, left, next } = await firstRun.evaluate((article) => ({
       row: article.getBoundingClientRect().toJSON(),
@@ -282,9 +300,9 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
       left: article.querySelector('[data-testid="assistant-reply"]')!.getBoundingClientRect().toJSON(),
       next: article.nextElementSibling!.querySelector(".is-user > div")!.getBoundingClientRect().toJSON(),
     }));
-    const widthLimit = Math.min(desktopCap, row.width * widthFraction);
-    expect(right.width).toBeLessThanOrEqual(widthLimit + 1);
-    expect(left.width).toBeLessThanOrEqual(widthLimit + 1);
+    const widthLimit = row.width * widthFraction;
+    expect(right.width).toBeCloseTo(widthLimit, 0);
+    expect(left.width).toBeCloseTo(widthLimit, 0);
     expect(right.x).toBeGreaterThan(left.x + 20);
     expect(left.x).toBeCloseTo(row.x, 0);
     expect(right.x + right.width).toBeCloseTo(row.x + row.width, 0);
@@ -293,7 +311,7 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
     expect(await scroller.evaluate((element) => element.scrollWidth)).toBe(await scroller.evaluate((element) => element.clientWidth));
   }
 
-  await checkBubbleLayout(0.72, 544);
+  await checkBubbleLayout(0.82);
   await editBot(page, "Transcript assistant");
   const settings = page.getByRole("dialog");
   await settings.getByRole("radio", { name: "Orange", exact: true }).click();
@@ -305,6 +323,9 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   await expect(followUp).toHaveCSS("background-color", orangeTint);
   await expect(reply).toHaveCSS("background-color", replyColor);
   await page.setViewportSize({ width: 1420, height: 760 });
+  await expect(firstRun).toHaveCSS("width", "864px");
+  await checkBubbleLayout(0.82);
+  await capture(page, "chat-bubbles-wide.png");
   const title = page.getByRole("button", { name: "Schedules for Transcript assistant" });
   async function checkFloatingTitle() {
     const box = (await title.boundingBox())!;
@@ -362,7 +383,8 @@ test("long chat bubbles stay separated and the hidden transcript scrollbar still
   await capture(page, "chat-bubbles-light.png");
   await page.getByRole("button", { name: "Close schedules" }).click();
   await page.setViewportSize({ width: 360, height: 720 });
-  await checkBubbleLayout(0.85);
+  await checkBubbleLayout(0.9);
+  await capture(page, "chat-bubbles-mobile.png");
 });
 
 test("only the hovered avatar reacts across sign-in, bot list, chat and schedules", async ({ page }) => {

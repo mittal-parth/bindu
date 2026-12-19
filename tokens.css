@@ -12,7 +12,7 @@
   --space-sm: 0.75rem;
   --space-md: 1rem;
   --space-lg: 1.5rem;
-  --text-chat: 1rem;
+  --text-chat: 0.9375rem;
   --text-greeting: clamp(1.65rem, 2.6vw, 2.125rem);
   --radius-compose: 1.875rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
