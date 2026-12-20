@@ -3,7 +3,7 @@
 import { AppQuestion } from "./app-connections";
 import { ApprovalCard, QuestionCard } from "./chat-decisions";
 import { Dictation } from "./dictation";
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { X, LoaderCircle, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message } from "@/lib/api";
 import type { Approval, Bot, BotScreen, ChatRun, Run, ReplyQuote, QuestionAnswer } from "@/lib/contracts";
@@ -23,18 +23,19 @@ import { useWebHaptics } from "web-haptics/react";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "./ai-elements/conversation";
-import { MessageResponse } from "./ai-elements/message";
+import { Message, MessageContent, MessageResponse } from "./ai-elements/message";
 
 export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }: { header: ReactNode; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void }) {
   const chat = useRef<HTMLElement>(null);
-  const history = useChatHistory(api, bot.id, chat);
+  const [sendingAt, setSendingAt] = useState<string>();
+  const pending = !!sendingAt;
+  const history = useChatHistory(api, bot.id, chat, pending);
   const runs = history.data?.runs;
   const [files, setFiles] = useState<File[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string>();
   const [prompt, setPrompt] = useState("");
   const [reply, setReply] = useState<ReplyQuote>();
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const { trigger } = useWebHaptics();
   const [screenOpen, setScreenOpen] = useState<boolean | BotScreen>(false);
@@ -73,25 +74,30 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
     setError(undefined);
     setFiles([...files, ...next]);
   }
-  async function send(event?: FormEvent) {
-    event?.preventDefault();
+  async function send() {
     if (dictating || pending || (!prompt.trim() && !files.length)) return;
     void trigger("light");
     const text = prompt.trim();
-    setPending(true); setError(undefined);
+    promptRef.current?.blur();
+    setSendingAt(new Date().toISOString());
+    setError(undefined);
     try {
       const replyTo = reply && { runId: reply.runId, eventId: reply.eventId };
       const form = new FormData();
       if (replyTo) form.append("replyTo", JSON.stringify(replyTo));
       form.append("prompt", text);
       for (const file of files) form.append("images", file);
-      const run = await api.json<Run>(path, files.length ? {method:"POST", body:form} : post({prompt:text, replyTo}));
+      // Start uploading immediately, but let the outgoing bubble settle before showing activity.
+      const [run] = await Promise.all([
+        api.json<Run>(path, files.length ? {method:"POST", body:form} : post({prompt:text, replyTo})),
+        new Promise(resolve => setTimeout(resolve, 180)),
+      ]);
       setReply(current => current === reply ? undefined : current);
       setFiles([]);
       history.addRun(run);
       setPrompt("");
     } catch (cause) { setError(message(cause)); }
-    finally { setPending(false); promptRef.current?.focus(); }
+    finally { setSendingAt(undefined); }
   }
   return <>
   <section ref={chat} onDragOver={event => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
@@ -110,13 +116,24 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
         </div>
       </ConversationEmptyState> :
         <ConversationContent
-          firstId={runs?.[0]?.id} lastId={newest?.id}
+          firstId={runs?.[0]?.id} lastId={newest?.id} sending={pending}
           initialScrollTop={history.data?.scrollTop} onLeave={history.rememberPosition}
           onNearTop={history.data?.before && !history.olderError ? history.loadOlder : undefined}
           scrollClassName="overflow-auto [overflow-anchor:none] scroll-pt-20 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" className="mx-auto w-full max-w-4xl gap-6 px-4 pt-20 pb-5" style={{ "--chat-avatar-color": (bot.avatar ?? defaultAvatar).color } as CSSProperties}>
           {runs?.map((run, index) => <RunCard key={run.id} api={api} bot={bot} run={run} onImage={setPreview}
             onScreen={setScreenOpen} onReply={selectReply} previousAt={runs[index - 1]?.createdAt ?? history.data?.previousCreatedAt} />)}
-          {pending && <ThinkingIndicator bot={bot} state="thinking" label="Thinking…" />}
+          {sendingAt && <div className="flex flex-col gap-4">
+            {startsGroup(sendingAt, newest?.createdAt) && <time dateTime={sendingAt} className="self-center text-xs text-muted-foreground">{messageTime(sendingAt)}</time>}
+            <Message from="user" aria-label="Sending message" className="motion-safe:animate-[send-message_150ms_ease-out]">
+              <MessageContent className="whitespace-pre-wrap">
+                {reply && <ReplyPreview quote={reply} botName={bot.name} />}
+                {!!files.length && <div className="flex flex-wrap justify-end gap-2">
+                  {files.map((file, index) => <ImagePreview key={index} file={file} sent />)}
+                </div>}
+                {prompt.trim() && <span>{prompt.trim()}</span>}
+              </MessageContent>
+            </Message>
+          </div>}
         </ConversationContent>}
       {history.loadingOlder && <span role="status" className="chat-loading pointer-events-none absolute inset-x-0 top-16 mx-auto w-fit rounded-full bg-card px-3 py-1 text-xs shadow-sm">Loading earlier messages…</span>}
       {history.olderError && <Button className="absolute left-1/2 top-16 -translate-x-1/2" variant="outline" onClick={history.loadOlder}>Retry loading earlier messages</Button>}
@@ -124,13 +141,13 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
     </Conversation>
     <div className="mobile-dock mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-6">
       {(error || history.error) && <p role="alert" className="mb-2 text-sm text-destructive">{error || history.error?.message}</p>}
-      {reply && <div role="region" aria-label="Replying to" className="mx-2 mb-2 flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-2">
+      {!pending && reply && <div role="region" aria-label="Replying to" className="mx-2 mb-2 flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-2">
         <ReplyPreview quote={reply} botName={bot.name} />
         <Button type="button" size="icon" variant="ghost" aria-label="Cancel reply" onClick={() => selectReply()}><X /></Button>
       </div>}
-      <form onSubmit={send} data-unsent={!!(prompt || files.length || reply || dictating || pending)}
+      <form onSubmit={event => event.preventDefault()} data-unsent={!!(prompt || files.length || reply || dictating || pending)}
         className="composer flex flex-wrap items-end gap-0 border bg-card p-[3px] md:gap-1 md:p-1.5">
-        {files.length > 0 && <div className="flex w-full gap-2 overflow-x-auto p-1">
+        {!pending && files.length > 0 && <div className="flex w-full gap-2 overflow-x-auto p-1">
           {files.map((file,index) => <div key={index} className="relative shrink-0">
             <ImagePreview file={file} />
             <button type="button" disabled={pending} aria-label={`Remove image ${index+1}`}
@@ -149,9 +166,8 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
           }}><PenIcon name="plus" className="size-5" /></Button>}
         <Textarea rows={1} ref={promptRef} readOnly={pending || dictating} onPaste={event => {
           if (event.clipboardData.files.length) { event.preventDefault(); attach(event.clipboardData.files); }
-        }} aria-label="Message" maxLength={20000} placeholder={`Ask ${bot.name}…`} value={prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1 md:px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
+        }} aria-label="Message" maxLength={20000} placeholder={`Ask ${bot.name}…`} enterKeyHint="enter" value={pending ? "" : prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1 md:px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
           if (event.key === "Escape" && reply && !event.nativeEvent.isComposing) selectReply();
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); }
         }} />
         {dictating ? <Dictation api={api} botId={bot.id} onFinish={finishDictation} /> :
           <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full border-4 bg-muted" disabled={pending}
@@ -161,7 +177,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
               setError(undefined);
               setDictating(true);
             }}><PenIcon name="mic" className="size-5" /></Button>}
-        <Button aria-label="Send message" type="submit" size="icon-lg" className="size-11 rounded-full border-4" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
+        <Button aria-label="Send message" type="button" onClick={send} size="icon-lg" className="size-11 rounded-full border-4" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
       </form>
     </div>
   </section>
@@ -216,7 +232,7 @@ function ThinkingIndicator({ bot, state, label, children }: { bot: Bot; state: "
     const timer = window.setInterval(() => setLook({x:Math.random()*2-1,y:Math.random()*1.2-0.6}), 1400);
     return () => window.clearInterval(timer);
   }, []);
-  return <div role="status" data-testid="turn-activity" data-activity-state={state} data-look={`${look.x.toFixed(2)},${look.y.toFixed(2)}`} className="flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
+  return <div role="status" data-testid="turn-activity" data-activity-state={state} data-look={`${look.x.toFixed(2)},${look.y.toFixed(2)}`} className="turn-status-line flex flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
     <BotAvatar avatar={bot.avatar ?? defaultAvatar} size={40} state={state === "thinking" ? "idle" : state} followPointer={false} lookAt={look} />
     <span>{label}</span>{children}
   </div>;

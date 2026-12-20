@@ -22,6 +22,7 @@ export const Conversation = ({ className, ...props }: ConversationProps) => (
 export type ConversationContentProps = ComponentProps<typeof StickToBottom.Content> & {
   firstId?: string;
   lastId?: string;
+  sending?: boolean;
   initialScrollTop?: number;
   onLeave: (scrollTop?: number) => void;
   onNearTop?: () => void;
@@ -29,10 +30,11 @@ export type ConversationContentProps = ComponentProps<typeof StickToBottom.Conte
 
 /** Position history before paint and keep the same row under the reader when older turns arrive. */
 export const ConversationContent = ({
-  className, firstId, lastId, initialScrollTop, onLeave, onNearTop, ...props
+  className, firstId, lastId, sending, initialScrollTop, onLeave, onNearTop, ...props
 }: ConversationContentProps) => {
-  const { scrollRef, contentRef, state, stopScroll } = useStickToBottomContext();
+  const { scrollRef, contentRef, state, scrollToBottom, stopScroll } = useStickToBottomContext();
   const [opening] = useState(initialScrollTop);
+  const wasSending = useRef(false);
   const first = useRef<Element | null>(null);
   const nearTop = useEffectEvent(() => {
     if (!onNearTop || state.isNearBottom) return;
@@ -64,14 +66,19 @@ export const ConversationContent = ({
     const scroller = scrollRef.current;
     const next = contentRef.current?.firstElementChild ?? null;
     const previous = first.current;
-    if (scroller && next && previous && previous !== next && previous.isConnected) {
+    const sent = wasSending.current && !sending;
+    wasSending.current = !!sending;
+    if (sending || (sent && state.isAtBottom)) {
+      void scrollToBottom({ animation: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant" : { damping: 0.65, stiffness: 0.12 } });
+    } else if (scroller && next && previous && previous !== next && previous.isConnected) {
       // Measure at commit time so scrolling while the request was in flight is preserved.
       scroller.scrollTop += previous.getBoundingClientRect().top - next.getBoundingClientRect().top;
     } else if (scroller && state.isAtBottom) {
       scroller.scrollTop = state.targetScrollTop;
     }
     first.current = next;
-  }, [firstId, lastId, scrollRef, contentRef, state]);
+  }, [firstId, lastId, sending, scrollRef, contentRef, state, scrollToBottom]);
 
   return (
     <StickToBottom.Content

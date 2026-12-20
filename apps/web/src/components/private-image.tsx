@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { type ApiClient, message } from "@/lib/api";
 
-/** Keep a local preview alive only while its attachment is in the composer. */
-export function ImagePreview({ file }: { file: File }) {
+/** Keep a local preview alive only until its attachment has been sent. */
+export function ImagePreview({ file, sent }: { file: File; sent?: boolean }) {
   const preview = useCallback((image: HTMLImageElement | null) => {
     if (!image) return;
     const url = URL.createObjectURL(file);
     image.src = url;
     return () => URL.revokeObjectURL(url);
   }, [file]);
-  return <img ref={preview} alt={file.name} className="size-16 rounded-lg border object-cover" />;
+  return <img ref={preview} alt={file.name} className={`rounded-lg border object-cover ${sent ? "size-24" : "size-16"}`} />;
 }
 
 /** Fetch private chat and browser images with the current session. */

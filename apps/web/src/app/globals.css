@@ -143,6 +143,10 @@
   animation: turn-status-dot 1.2s infinite ease-in-out;
 }
 
+@keyframes send-message {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
