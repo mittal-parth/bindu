@@ -1,3 +1,4 @@
+import * as analytics from "./analytics.js";
 import sharp from "sharp";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -111,6 +112,7 @@ test("native approvals reject denial replay and cross-owner decisions", async ()
 });
 
 test("English schedule request and UI toggle use the same native cron registry", async () => {
+  using actions = vi.spyOn(analytics, "track");
   const bot = await parsed<Bot>(await request("bots","POST",{name:"Schedules"}));
   const path = `bots/${bot.id}`;
   const run = await parsed<Run>(await request(path+"/runs","POST",{prompt:"Send me a morning brief every day at 9 AM India time."}));
@@ -125,6 +127,10 @@ test("English schedule request and UI toggle use the same native cron registry",
   expect((await request(schedulePath,"PATCH",{timezone:"Not/AZone"})).status).toBe(400);
   expect((await request(schedulePath,"PATCH",{enabled:false},"fixture-bob")).status).toBe(404);
   expect((await request(schedulePath,"DELETE")).status).toBe(204);
+  expect(actions.mock.calls).toEqual([
+    ["bot_created"], ["message_sent"], ["schedule_created"], ["run_completed"],
+    ["schedule_paused"], ["schedule_resumed"], ["schedule_deleted"],
+  ]);
 });
 
 test.runIf(process.env.BINDU_TEST_NATIVE_CRON === "1")("native cron dispatches unattended and deduplicates in the run journal",async()=>{

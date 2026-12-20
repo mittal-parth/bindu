@@ -70,7 +70,7 @@ def main() -> None:
         if not isinstance(secret, dict):
             raise ValueError("Deployment secret must be a JSON object")
         values = {key: secret.get(key) for key in SECRET_KEYS}
-        for key in ("TAVILY_API_KEY", "BINDU_VAPID_PRIVATE_KEY"):
+        for key in ("TAVILY_API_KEY", "BINDU_VAPID_PRIVATE_KEY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_REGION"):
             if key in secret:
                 values[key] = secret[key]
         password_account = secret.get("BINDU_PASSWORD_TEST_ACCOUNT")

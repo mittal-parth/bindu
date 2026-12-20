@@ -1,3 +1,4 @@
+import { track } from "./analytics.js";
 import { randomUUID } from "node:crypto";
 import { CronExpressionParser } from "cron-parser";
 import type { ActorCron } from "rivetkit";
@@ -29,6 +30,7 @@ export async function createSchedule(c: Scheduler, botId: string, input: Schedul
   const schedule: Schedule = { ...scheduleInput.parse(input), botId, id: randomUUID(), enabled: input.enabled ?? true };
   if (schedule.enabled) await register(c, schedule);
   c.state.schedules.push(schedule);
+  track("schedule_created");
   return withNextOccurrence(c, schedule);
 }
 
@@ -58,6 +60,7 @@ export async function updateSchedule(c: Scheduler, botId: string, id: string, in
   if (updated.enabled) {
     if (!schedule.enabled || updated.cron !== schedule.cron || updated.timezone !== schedule.timezone) await register(c, updated);
   } else if (schedule.enabled) await c.cron.delete(schedule.id);
+  if (updated.enabled !== schedule.enabled) track(updated.enabled ? "schedule_resumed" : "schedule_paused");
   Object.assign(schedule, updated);
   return withNextOccurrence(c, schedule);
 }
@@ -78,6 +81,7 @@ export async function deleteSchedule(c: Scheduler, botId: string, id: string) {
   if (index === -1) return false;
   await c.cron.delete(id);
   c.state.schedules.splice(index, 1);
+  track("schedule_deleted");
   return true;
 }
 

@@ -1,3 +1,4 @@
+import { startAnalytics, stopAnalytics } from "./analytics.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { generateVAPIDKeys } from "web-push";
 import { vapidDetails } from "./push.js";
@@ -34,6 +35,7 @@ if (process.env.BINDU_AUTH_MODE === "fixture" && !process.env.BINDU_VAPID_PRIVAT
   process.env.BINDU_VAPID_PRIVATE_KEY = await readFile(path, "utf8");
 }
 vapidDetails(); // Validate the optional signing key before serving traffic.
+startAnalytics();
 await registry.startAndWait();
 const config = registry.parseConfig();
 const client = createClient<typeof registry>({ endpoint: config.endpoint, token: config.token, namespace: config.namespace });
@@ -67,6 +69,7 @@ const shutdown = async () => {
   await provider.close();
   await client.dispose();
   await registry.shutdown();
+  await stopAnalytics();
   process.exit(0);
 };
 process.once("SIGINT", shutdown);

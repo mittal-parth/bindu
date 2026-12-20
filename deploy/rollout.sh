@@ -6,7 +6,7 @@ shift
 previous=$(git rev-parse HEAD)
 config=/run/bindu/deploy.env
 backup=
-unset BINDU_VAPID_PRIVATE_KEY
+unset POSTHOG_PROJECT_TOKEN POSTHOG_REGION BINDU_VAPID_PRIVATE_KEY
 test "$target" = "$(git rev-parse FETCH_HEAD)"
 test -z "$(git status --porcelain)"
 test "$(id -u)" = 0

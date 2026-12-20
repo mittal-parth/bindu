@@ -1,3 +1,4 @@
+import { track } from "./analytics.js";
 import { browserChanged, browserHooks, decideBrowser, finishBrowser, parkBrowser } from "./browser.js";
 import { armPush, deliverPush, deviceFor, newPushState, removeDevice, subscribe, type subscriptionInput } from "./push.js";
 import { randomUUID } from "node:crypto";
@@ -137,6 +138,7 @@ export const owner = actor({
       const bot: Bot = { id: randomUUID(), name, instructions, avatar: avatar ?? { ...defaultAvatar }, createdAt: new Date().toISOString() };
       c.state.bots.push(bot);
       c.state.botEngines[bot.id] = configuredEngine();
+      track("bot_created");
       return bot;
     },
     updateBot: (c, id: string, input: Partial<Pick<Bot, "name" | "instructions" | "avatar">>) => {
@@ -164,6 +166,7 @@ export const owner = actor({
       c.log.info({msg:"Run admitted",runId:run.id,status:"queued"});
       await c.saveState({ immediate: true });
       await c.schedule.after(10, "pump");
+      track("message_sent");
       return run;
     },
     recordProviderEvent: async (c, event: { type: "browser"; session: BrowserSession } | { type: "artifact"; artifact: Artifact }) => {

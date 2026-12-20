@@ -21,7 +21,7 @@ class PrepareEnvTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "^Missing or unsupported value for KEY$"):
                 module.dotenv({"KEY": value})
 
-    def test_push_key_is_optional_and_forwarded_to_the_private_environment(self):
+    def test_optional_api_configuration(self):
         args = ["prepare-env", "--secret-arn", "secret", "--region", "region", "--browser-id", "id",
                 "--artifacts-bucket", "files", "--rivet-bucket", "rivet", "--log-group", "logs"]
         secret = {name: "fixture" for name in module.SECRET_KEYS}
@@ -29,9 +29,12 @@ class PrepareEnvTest(unittest.TestCase):
             fetch.return_value.stdout = json.dumps(secret)
             module.main()
             self.assertNotIn("VAPID", write.call_args.args[1])
-            secret["BINDU_VAPID_PRIVATE_KEY"] = "test-value"
+            self.assertNotIn("POSTHOG", write.call_args.args[1])
+            secret.update(BINDU_VAPID_PRIVATE_KEY="test-value", POSTHOG_PROJECT_TOKEN="phc_test", POSTHOG_REGION="eu")
             fetch.return_value.stdout = json.dumps(secret)
             module.main()
+            self.assertIn("POSTHOG_PROJECT_TOKEN='phc_test'", write.call_args.args[1])
+            self.assertIn("POSTHOG_REGION='eu'", write.call_args.args[1])
             self.assertIn("BINDU_VAPID_PRIVATE_KEY='test-value'", write.call_args.args[1])
 
     def test_private_atomic_file(self):

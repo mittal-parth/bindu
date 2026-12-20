@@ -36,6 +36,7 @@ if [[ "$buildx_version" != *" v0.29.1 "* ]]; then
 fi
 # Compose's shell environment overrides --env-file; use only the prepared values.
 unset NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SARVAM_API_KEY TAVILY_API_KEY BINDU_VAPID_PRIVATE_KEY COMPOSIO_API_KEY RIVET_TOKEN BINDU_PASSWORD_TEST_ACCOUNT
+unset POSTHOG_PROJECT_TOKEN POSTHOG_REGION
 unset AWS_REGION BINDU_AGENTCORE_BROWSER_IDENTIFIER BINDU_ARTIFACTS_BUCKET RIVET_BUCKET BINDU_LOG_GROUP BINDU_STATE_DIR
 compose=(docker compose --env-file "$config" -f deploy/compose.yaml -f deploy/compose.production.yaml)
 "${compose[@]}" config --quiet

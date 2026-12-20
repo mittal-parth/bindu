@@ -1,3 +1,4 @@
+import { track } from "./analytics.js";
 import type { BrowserFlow } from "./browser.js";
 import { newPushState, queuePush, type PushState } from "./push.js";
 import { randomUUID } from "node:crypto";
@@ -35,7 +36,7 @@ export const newOwnerState = (): OwnerState => ({
 });
 
 export const terminal = (status: RunStatus) =>
-  ["completed", "failed", "cancelled", "interrupted"].includes(status);
+  status === "completed" || status === "failed" || status === "cancelled" || status === "interrupted";
 
 type WithoutEnvelope<T> = T extends unknown ? Omit<T, "id" | "runId" | "at"> : never;
 type EventPayload = WithoutEnvelope<RunEvent>;
@@ -82,6 +83,7 @@ export function setStatus(state: OwnerState, run: Run, status: RunStatus) {
   run.status = status;
   emit(state, run.id, { type: "status", status });
   queuePush(state, run);
+  if (terminal(status)) track(`run_${status}`);
 }
 
 /** Resolve only messages from this bot and keep a bounded snapshot across history pages. */
@@ -118,6 +120,7 @@ export function dispatchOccurrence(state: OwnerState, scheduleId: string, schedu
   const receipt: ScheduleReceipt = { scheduleId, occurrenceId, runId: run.id };
   state.receipts.push(receipt);
   schedule.lastRunId = run.id;
+  track("scheduled_run_queued");
   return receipt;
 }
 
