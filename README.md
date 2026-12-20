@@ -40,6 +40,14 @@ pnpm dev:fixture
 - Enable [browser tasks](packages/providers/README.md#browser-tasks-from-chat) with AgentCore and Sarvam. Try “Open https://books.toscrape.com/ and tell me the first book and price.” Select **Watch browser** in chat to inspect the page. For login, use **Take control** and **Hand back**. Sessions are recorded.
 - Export the server-side `TAVILY_API_KEY` to enable [public web search](docs/web-search-options.md) for Sarvam bots.
 
+## Product analytics
+
+Analytics is off by default and always off in fixture mode. To enable it, export `POSTHOG_PROJECT_TOKEN` and `POSTHOG_REGION` on the API and restart it. Use the project token beginning with `phc_` from PostHog project settings and the matching Cloud region (`us` or `eu`). For a live check, create a test bot and send a test message. Look for `bot_created`, `message_sent` and a run outcome in PostHog's Activity view.
+
+In a shared PostHog project, filter by the event property **app = bindu**. Add **environment = production** for OAuth deployments or **environment = development** for development sign-in. Use **total event counts** in Trends. Each event gets a fresh random ID, so unique users, funnels and retention are unavailable. The [event list](apps/api/src/analytics.ts) covers bot creation, messages, schedule changes, scheduled runs and run outcomes. Delivery is best effort.
+
+The API sends the app and environment tags, event name, time, random IDs, SDK metadata and privacy settings. PostHog sees the API server's network address. Bindu excludes user IPs, account and resource IDs, prompts, responses, attachments, URLs and errors. Person profiles and geolocation are disabled. The browser runs no PostHog scripts or session replay.
+
 ## Install and enable notifications
 
 Open Bindu over HTTPS or on localhost. Install it from the browser menu, or use **Share → Add to Home Screen** on iPhone or iPad (iOS 16.4 or later). On iOS, launch Bindu from the new icon before signing in. Choose **Profile → Settings → Notifications → Turn on notifications** and allow the prompt. Signing out removes this browser’s subscription. Other devices keep their own subscriptions.
