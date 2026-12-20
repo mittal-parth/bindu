@@ -89,6 +89,45 @@ test("sidebar keeps the last message of an unopened bot after reload", async ({p
   await capture(nav, "sidebar-previews.png");
 });
 
+test("Send shows the draft before activity, dismisses the keyboard and recovers after failure", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, "Messenger");
+  await page.setViewportSize({width:390, height:750});
+  await page.emulateMedia({ reducedMotion:"no-preference" });
+  const input = page.getByRole("textbox", {name:"Message"});
+  const button = page.getByRole("button", {name:"Send message"});
+  const log = page.getByRole("log");
+  const bubble = log.locator(".is-user .chat-bubble");
+  const activity = log.getByTestId("turn-activity");
+  const path = "**/api/bindu/bots/*/runs";
+  const gate = Promise.withResolvers<void>();
+  await page.route(path, async route => {
+    await gate.promise;
+    await route.continue();
+  }, {times:1});
+  await input.fill("First");
+  await input.press("Enter");
+  await input.pressSequentially("Second");
+  await expect(input).toHaveValue("First\nSecond");
+  await expect(bubble).toHaveCount(0);
+  await button.click();
+  await expect(bubble).toHaveText("First\nSecond");
+  await expect(bubble).toBeInViewport();
+  await expect(input).toHaveValue("");
+  await expect(input).not.toBeFocused();
+  await expect(button).toBeDisabled();
+  await expect(activity).toHaveCount(0);
+  gate.resolve();
+  await expect(activity).toBeVisible();
+  await expect(bubble).toHaveCount(1);
+  await expect(input).not.toBeFocused();
+  await page.route(path, route => route.fulfill({status:503,json:{error:"Try again"}}), {times:1});
+  await send(page,"Keep my draft");
+  await expect(input).toHaveValue("Keep my draft");
+  await expect(button).toBeEnabled();
+  await expect(bubble).toHaveCount(1);
+});
+
 test("copy and reply apply to a single message and preserve the draft", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await signIn(page);
@@ -134,7 +173,13 @@ test("copy and reply apply to a single message and preserve the draft", async ({
   await menu.getByRole("menuitem", {name:"Reply"}).click();
   await expect(input).toBeFocused();
   await input.press("Enter");
+  await expect(input).toHaveValue("What about the back?\n");
+  await expect(preview).toHaveCount(1);
+  await expect(log.locator(".is-user")).toHaveCount(1);
+  await page.getByRole("button", {name:"Send message"}).click();
+  await expect(input).not.toBeFocused();
   await expect(preview).toHaveCount(0);
+  await expect(log.locator("article")).toHaveCount(2);
   await expect(log.locator(".is-user")).toHaveCount(2);
   await page.reload();
   const sent = log.locator(".is-user").last();
@@ -1217,11 +1262,23 @@ test("browse product icons, filter apps and inspect connected accounts", async (
     ["notion","Notion","notes"],["slack","Slack","team chat"],["linear","Linear","project management"],
     ["googlesheets","Google Sheets","spreadsheets"],["figma","Figma","images & design"]
   ].map(([slug,name,category]) => ({slug,name,categories:[category],description:"Find and organize your work in " + name}));
-  await page.route("**/api/bindu/connections/apps", route => route.fulfill({json:apps}));
+  let loads = 0;
+  await page.route("**/api/bindu/connections/apps", route => {
+    loads++;
+    return route.fulfill({json:apps});
+  });
   await page.route("**/api/bindu/connections", route => route.fulfill({json:[{id:"calendar",app:"googlecalendar",status:"connected"}]}));
   await signIn(page);
+  await expect.poll(() => loads).toBe(1);
   await page.getByRole("button",{name:"Connections",exact:true}).click();
   const panel = page.getByRole("dialog",{name:"Connect apps"});
+  await expect(panel.getByRole("button",{name:"1 connected"})).toBeVisible();
+  await panel.getByRole("button",{name:"Close connections"}).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("button",{name:"Connections",exact:true}).click();
+  await expect(panel.getByText("Loading apps…")).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"1 connected"})).toBeVisible();
+  expect(loads).toBe(1);
   await expect(panel.getByRole("heading",{name:"Popular apps"})).toBeVisible();
   await expect(panel.locator('img[src$="/art/apps/gmail.svg"]').first()).toBeVisible();
   await panel.getByRole("button",{name:"1 connected"}).click();

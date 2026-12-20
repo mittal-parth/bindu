@@ -44,14 +44,16 @@ export function saveRunEvents(client: QueryClient, botId: string, runId: string,
 }
 
 /** Refresh only newer turns. Earlier pages can arrive independently of polling or sending. */
-export function useChatHistory(api: ApiClient, botId: string, chat: RefObject<HTMLElement | null>) {
+export function useChatHistory(api: ApiClient, botId: string, chat: RefObject<HTMLElement | null>, sending: boolean) {
   const client = useQueryClient();
   const path = `${botPath(botId)}/history`;
   const key = historyKey(botId);
   const { data, error } = useQuery({
     queryKey: key,
     gcTime: 5 * 60_000,
-    refetchInterval: 2200,
+    // Avoid showing the saved run alongside its local preview during a slow POST.
+    refetchInterval: sending ? false : 2200,
+    refetchOnWindowFocus: !sending,
     retry: 1,
     // Prepending shifts every array index. Keep the existing row references for memoized cards.
     structuralSharing: false,

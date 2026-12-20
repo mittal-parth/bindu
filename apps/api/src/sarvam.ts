@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import type { UsageReceipt } from "./state.js";
 import { createModels, createProvider, type Model } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
@@ -37,6 +37,19 @@ export async function observeUsage(result: Promise<MeteredMessage>, meter: Meter
 
 export const flash = {provider:"sarvam", modelId:"glm5.3-flash"};
 
+/** Reinforce the default on the current turn, including after tool calls, without changing saved history. */
+export function withReplyStyle(messages: Message[]): Message[] {
+  const index = messages.map(message => message.role).lastIndexOf("user");
+  const user = messages[index];
+  if (user?.role !== "user") return messages;
+  const reminder = "\n\n[Chat style only: No headings, standalone bold labels or emoji unless explicitly requested. Preserve quoted text and code.]";
+  const content = typeof user.content === "string" ? user.content + reminder
+    : [...user.content, { type: "text" as const, text: reminder }];
+  const styled = messages.slice();
+  styled[index] = { ...user, content };
+  return styled;
+}
+
 /** Companion's proven endpoint, with Pi-compatible OpenAI completion settings.
  * Resolve credentials per request; never put them in persisted model metadata.
  */
@@ -58,22 +71,20 @@ export function sarvamModels(onProviderEvent?: () => void, meter?: Meter) {
       return key ? {auth:{apiKey:key,headers:{"api-subscription-key":key}}} : undefined;
     }}},
   });
-  if (onProviderEvent || meter) {
-    const original = provider.streamSimple.bind(provider);
-    provider.streamSimple = (model, context, options) => {
-      meter?.check();
-      const stream = original(model, context, {
-        ...options,
-        onProviderStreamEvent: async (data, streamModel) => {
-          onProviderEvent?.();
-          await options?.onProviderStreamEvent?.(data,streamModel);
-        },
-      });
-      // Observe the terminal response once, independent of Pi replay or UI subscriptions.
-      if (meter) void observeUsage(stream.result(), meter);
-      return stream;
-    };
-  }
+  const original = provider.streamSimple.bind(provider);
+  provider.streamSimple = (model, context, options) => {
+    meter?.check();
+    const stream = original(model, { ...context, messages: withReplyStyle(context.messages) }, {
+      ...options,
+      onProviderStreamEvent: async (data, streamModel) => {
+        onProviderEvent?.();
+        await options?.onProviderStreamEvent?.(data,streamModel);
+      },
+    });
+    // Observe the terminal response once, independent of Pi replay or UI subscriptions.
+    if (meter) void observeUsage(stream.result(), meter);
+    return stream;
+  };
   models.setProvider(provider);
   return models;
 }
