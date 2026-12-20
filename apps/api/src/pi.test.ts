@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { Harness, createRegistry } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { flash, sarvamModels } from "./sarvam.js";
+import { flash, sarvamModels, withReplyStyle } from "./sarvam.js";
 import { test, expect } from "vitest";
 import { projectText } from "./pi.js";
 
@@ -46,4 +46,18 @@ test("an existing Sarvam root can switch to Flash without resetting its transcri
       finally { await watch.stop(); }
     } finally { await current.close(context); }
   } finally { await rm(directory,{recursive:true,force:true}); }
+});
+
+test("reply style follows only the latest user input and leaves saved messages intact", () => {
+  const prior = {role:"user" as const, content:"First", timestamp:1};
+  const image = {type:"image" as const, mimeType:"image/jpeg", data:"sample"};
+  const current = {role:"user" as const, content:[image], timestamp:2};
+  const tool = {role:"toolResult" as const, toolCallId:"1", toolName:"search", content:[], isError:false, timestamp:3};
+  const styled = withReplyStyle([prior, current, tool]);
+  expect(styled[0]).toBe(prior);
+  expect(styled[1].content).toEqual([image, {type:"text", text:expect.stringMatching(/No headings.*emoji/)}]);
+  expect(styled[2]).toBe(tool);
+  expect(current.content).toEqual([image]);
+  expect(withReplyStyle([prior])[0].content).toMatch(/^First\n.*\n.*No headings.*emoji/);
+  expect(prior.content).toBe("First");
 });

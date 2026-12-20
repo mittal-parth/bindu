@@ -187,6 +187,22 @@ test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live Pi runtime streams a ti
   } finally {process.env.BINDU_MODEL_PROVIDER="fixture";}
 },120_000);
 
+test.runIf(process.env.BINDU_SMOKE_SARVAM === "1")("live chat avoids headings and emoji across turns", async () => {
+  process.env.BINDU_MODEL_PROVIDER = "sarvam";
+  try {
+    const bot = await parsed<Bot>(await request("bots", "POST", {name:"Travel", instructions:""}));
+    const path = `bots/${bot.id}/runs`;
+    for (const prompt of ["Suggest a fun two-day itinerary for Paris.", "Add three rainy day alternatives."]) {
+      const run = await parsed<Run>(await request(path, "POST", {prompt}));
+      const all = await events(await request(`${path}/${run.id}/events`));
+      expect(all.at(-1)).toMatchObject({type:"status", status:"completed"});
+      const reply = all.filter(event => event.type === "text").map(event => event.text).join("");
+      expect(reply.trim()).not.toBe("");
+      expect(reply).not.toMatch(/^\s*(?:#{1,6}\s|\*\*[^*]+\*\*\s*$)|\p{Extended_Pictographic}/mu);
+    }
+  } finally { process.env.BINDU_MODEL_PROVIDER = "fixture"; }
+}, 120_000);
+
 async function pictures(count: number, prompt = "") {
   const data = await sharp({create:{width:256,height:256,channels:3,background:"#ff0000"}}).png().toBuffer();
   const form = new FormData();
