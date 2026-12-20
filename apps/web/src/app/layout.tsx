@@ -15,7 +15,7 @@ const preview = {
 
 export const metadata: Metadata = {
   // The static homepage is built before Compose supplies the runtime origin.
-  metadataBase: new URL(process.env.BINDU_PUBLIC_ORIGIN || "https://bots.mittalparth.dev"),
+  metadataBase: new URL(process.env.BINDU_PUBLIC_ORIGIN || "https://bindu.mittalparth.dev"),
   title,
   description,
   icons: { apple: "/bindu-apple.png", icon: { url: "/bindu.svg", type: "image/svg+xml", sizes: "any" } },

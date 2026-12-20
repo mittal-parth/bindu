@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
 # Credential-free checks against Bindu's own deployed origin, after the DNS gate.
 set -euo pipefail
-origin=https://bots.mittalparth.dev
+origin=https://bindu.mittalparth.dev
 mode=${1:-}
 [[ -z "$mode" || "$mode" == "--password-test" ]] || { echo 'Usage: smoke-production.sh [--password-test]' >&2; exit 1; }
-redirect=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{redirect_url}' http://bots.mittalparth.dev/)
+redirect=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{redirect_url}' http://bindu.mittalparth.dev/)
 [[ "$redirect" == "$origin/" ]] || { echo 'HTTP did not redirect to the configured HTTPS origin' >&2; exit 1; }
-curl --fail --silent --show-error --max-time 15 "$origin/api/health" >/dev/null
+# On the first rollout Caddy may still be obtaining the new certificate.
+curl --fail --silent --show-error --max-time 15 --retry 15 --retry-delay 3 --retry-max-time 60 --retry-all-errors \
+  "$origin/api/health" >/dev/null
+path_and_query='/bots/example?from=old%20link&tab=chat'
+for scheme in http https; do
+  redirect=$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code} %{redirect_url}' \
+    "$scheme://bots.mittalparth.dev$path_and_query")
+  [[ "$redirect" == "308 $origin$path_and_query" ]] || { echo "Legacy $scheme link redirect failed" >&2; exit 1; }
+done
 landing=$(curl --fail --silent --show-error --max-time 15 "$origin/")
 [[ "$landing" == *'href="/sign-in"'* && "$landing" != *'type="password"'* ]] ||
   { echo 'Public landing page must link to sign-in and omit password fields' >&2; exit 1; }

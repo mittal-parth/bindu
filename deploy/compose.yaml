@@ -7,7 +7,7 @@ services:
       dockerfile: deploy/Dockerfile
       target: api
     environment:
-      BINDU_PUBLIC_ORIGIN: "http://localhost:${BINDU_HTTP_PORT:-3000}"
+      BINDU_PUBLIC_ORIGIN: &public-origin "http://localhost:${BINDU_HTTP_PORT:-3000}"
       BINDU_AUTH_MODE: fixture
       BINDU_MODEL_PROVIDER: fixture
       BINDU_BROWSER_PROVIDER: local
@@ -31,7 +31,7 @@ services:
       dockerfile: deploy/Dockerfile
       target: web
     environment:
-      BINDU_PUBLIC_ORIGIN: "http://localhost:${BINDU_HTTP_PORT:-3000}"
+      BINDU_PUBLIC_ORIGIN: *public-origin
       BINDU_AUTH_MODE: fixture
       BINDU_API_ORIGIN: http://api:3001
     healthcheck:
@@ -47,6 +47,8 @@ services:
     image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
     environment:
       BINDU_HOST: http://localhost
+      BINDU_REDIRECT_FROM: "http://bots.localhost"
+      BINDU_PUBLIC_ORIGIN: *public-origin
       # Private Docker service names must never be sent to an outbound HTTP proxy.
       NO_PROXY: api,web,localhost,127.0.0.1,::1
       no_proxy: api,web,localhost,127.0.0.1,::1

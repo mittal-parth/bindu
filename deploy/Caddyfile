@@ -1,3 +1,7 @@
+{$BINDU_REDIRECT_FROM:http://bots.localhost} {
+	redir {$BINDU_PUBLIC_ORIGIN:http://localhost}{uri} 308
+}
+
 {$BINDU_HOST:http://localhost} {
 	@bindu path /api/bindu /api/bindu/*
 	handle @bindu {

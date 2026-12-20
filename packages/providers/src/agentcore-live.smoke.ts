@@ -22,7 +22,7 @@ const directory = await mkdtemp(join(tmpdir(), "bindu-"));
 const store = new FixtureStore(directory);
 const service = createAgentCoreBrowser(store);
 const owner = `agentcore-smoke-${randomUUID()}`;
-const homepage = "https://bots.mittalparth.dev/";
+const homepage = "https://bindu.mittalparth.dev/";
 
 async function open(run: string) {
   const session = await service.start(owner, run);
