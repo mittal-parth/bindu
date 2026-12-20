@@ -17,7 +17,7 @@ export function vapidDetails() {
     throw new Error("Invalid BINDU_VAPID_PRIVATE_KEY");
   }
   const origin = process.env.BINDU_PUBLIC_ORIGIN;
-  const subject = origin?.startsWith("https://") ? new URL(origin).origin : "https://bots.mittalparth.dev";
+  const subject = origin?.startsWith("https://") ? new URL(origin).origin : "https://bindu.mittalparth.dev";
   return { privateKey, publicKey: curve.getPublicKey().toString("base64url"), subject };
 }
 

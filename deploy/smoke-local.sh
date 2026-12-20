@@ -10,6 +10,11 @@ local_curl() { curl --noproxy localhost,127.0.0.1 "$@"; }
 "${compose[@]}" up --build --wait --wait-timeout 120
 
 local_curl --fail --silent --show-error --retry 5 --retry-connrefused --retry-delay 1 "$origin/api/health" >/dev/null
+# The old hostname only redirects, including deep links with encoded query values.
+path_and_query='/bots/example?from=old%20link&tab=chat'
+redirect=$(local_curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code} %{redirect_url}' \
+  -H 'Host: bots.localhost' "$origin$path_and_query")
+[[ "$redirect" == "308 $origin$path_and_query" ]] || { echo 'Legacy link redirect failed' >&2; exit 1; }
 # The API must fail closed and accept only the explicit local fixture tokens.
 status=$(local_curl --silent --output /dev/null --write-out '%{http_code}' "$origin/api/bindu/bots")
 test "$status" = 401

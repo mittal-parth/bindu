@@ -4,7 +4,7 @@ test.use({ javaScriptEnabled: false, userAgent: "WhatsApp/2.24" });
 
 test("link crawlers can read the hero card without signing in or running JavaScript", async ({ page }) => {
   await page.goto("/");
-  const image = new URL("/bindu-preview.png", process.env.BINDU_PUBLIC_ORIGIN || "https://bots.mittalparth.dev");
+  const image = new URL("/bindu-preview.png", process.env.BINDU_PUBLIC_ORIGIN || "https://bindu.mittalparth.dev");
   await expect(page.locator('head meta[property="og:image"]')).toHaveAttribute("content", image.href);
   await expect(page.locator('head meta[name="twitter:image"]')).toHaveAttribute("content", image.href);
   await expect(page.locator('head meta[name="twitter:card"]')).toHaveAttribute("content", "summary_large_image");

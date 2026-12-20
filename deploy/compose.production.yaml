@@ -8,7 +8,7 @@ services:
         awslogs-group: ${BINDU_LOG_GROUP:?Required}
         awslogs-stream: api
     environment:
-      BINDU_PUBLIC_ORIGIN: https://bots.mittalparth.dev
+      BINDU_PUBLIC_ORIGIN: &public-origin https://bindu.mittalparth.dev
       BINDU_AUTH_MODE: oauth
       BINDU_PASSWORD_TEST_ACCOUNT: ${BINDU_PASSWORD_TEST_ACCOUNT:-}
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Required}
@@ -39,7 +39,7 @@ services:
         awslogs-group: ${BINDU_LOG_GROUP:?Required}
         awslogs-stream: web
     environment:
-      BINDU_PUBLIC_ORIGIN: https://bots.mittalparth.dev
+      BINDU_PUBLIC_ORIGIN: *public-origin
       BINDU_AUTH_MODE: oauth
       BINDU_PASSWORD_TEST_ACCOUNT: ${BINDU_PASSWORD_TEST_ACCOUNT:-}
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:?Required}
@@ -52,7 +52,9 @@ services:
         awslogs-group: ${BINDU_LOG_GROUP:?Required}
         awslogs-stream: caddy
     environment:
-      BINDU_HOST: bots.mittalparth.dev
+      BINDU_HOST: bindu.mittalparth.dev
+      BINDU_REDIRECT_FROM: "http://bots.mittalparth.dev, https://bots.mittalparth.dev"
+      BINDU_PUBLIC_ORIGIN: *public-origin
     ports: !override
       - "80:80"
       - "443:443"
