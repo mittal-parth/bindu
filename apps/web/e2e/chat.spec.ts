@@ -1262,11 +1262,23 @@ test("browse product icons, filter apps and inspect connected accounts", async (
     ["notion","Notion","notes"],["slack","Slack","team chat"],["linear","Linear","project management"],
     ["googlesheets","Google Sheets","spreadsheets"],["figma","Figma","images & design"]
   ].map(([slug,name,category]) => ({slug,name,categories:[category],description:"Find and organize your work in " + name}));
-  await page.route("**/api/bindu/connections/apps", route => route.fulfill({json:apps}));
+  let loads = 0;
+  await page.route("**/api/bindu/connections/apps", route => {
+    loads++;
+    return route.fulfill({json:apps});
+  });
   await page.route("**/api/bindu/connections", route => route.fulfill({json:[{id:"calendar",app:"googlecalendar",status:"connected"}]}));
   await signIn(page);
+  await expect.poll(() => loads).toBe(1);
   await page.getByRole("button",{name:"Connections",exact:true}).click();
   const panel = page.getByRole("dialog",{name:"Connect apps"});
+  await expect(panel.getByRole("button",{name:"1 connected"})).toBeVisible();
+  await panel.getByRole("button",{name:"Close connections"}).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("button",{name:"Connections",exact:true}).click();
+  await expect(panel.getByText("Loading apps…")).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"1 connected"})).toBeVisible();
+  expect(loads).toBe(1);
   await expect(panel.getByRole("heading",{name:"Popular apps"})).toBeVisible();
   await expect(panel.locator('img[src$="/art/apps/gmail.svg"]').first()).toBeVisible();
   await panel.getByRole("button",{name:"1 connected"}).click();

@@ -1,6 +1,7 @@
 "use client";
 /** Account-wide app connections, shared by all bots. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ManagedApp } from "@bindu/contracts";
 import { ChevronDown, ChevronRight, XIcon } from "lucide-react";
 import { useSwipeable } from "react-swipeable";
@@ -29,7 +30,20 @@ function category(app: ManagedApp) {
 }
 type Props = { api: ApiClient };
 
-export function ConnectionPanel(props: Props) {
+/** Warm the managed directory independently of the user's live connection status. */
+function directory(api: ApiClient) {
+  return queryOptions({
+    queryKey: ["managed-apps"],
+    queryFn: () => api.json<ManagedApp[]>("/connections/apps"),
+    staleTime: 30 * 60_000,
+    gcTime: 60 * 60_000,
+    retry: false,
+  });
+}
+
+export function ConnectionPanel({ api }: Props) {
+  const client = useQueryClient();
+  useEffect(() => { void client.prefetchQuery(directory(api)); }, [api, client]);
   const [open, setOpen] = useState(false);
   const { trigger } = useWebHaptics();
   function changeOpen(next: boolean) {
@@ -41,7 +55,7 @@ export function ConnectionPanel(props: Props) {
       <Button aria-label="Connections" title="Connections" size="icon-lg" variant="outline" className="size-11 gap-2 rounded-full md:h-10 md:w-auto md:px-4"><PenIcon name="apps" className="size-[18px]" /><span className="hidden md:inline">Apps</span></Button>
     </DialogTrigger>
     <DialogContent showCloseButton={false} className="overflow-hidden rounded-3xl p-0 max-md:top-auto max-md:bottom-0 sm:max-w-none max-md:max-w-none max-md:motion-safe:data-[state=open]:animate-[show-apps_180ms_ease-out] max-md:motion-safe:data-[state=closed]:animate-[hide-apps_150ms_ease-in] max-md:translate-y-0 max-md:rounded-b-none md:max-w-[min(94vw,1024px)]">
-      <AppList {...props} onClose={() => changeOpen(false)} />
+      <AppList api={api} onClose={() => changeOpen(false)} />
     </DialogContent>
   </Dialog>;
 }
@@ -58,36 +72,34 @@ function AppList({ api, onClose }: Props & { onClose: () => void }) {
     },
   });
   const connections = useConnections(api);
-  const [apps, setApps] = useState<ManagedApp[]>();
+  const { data: apps, error: loadError, refetch } = useQuery(directory(api));
   const [error, setError] = useState<string>();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("All");
-  const [attempt, setAttempt] = useState(0);
   const [messages, setMessages] = useState<{subject: string; body: string}[]>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void api.json<ManagedApp[]>("/connections/apps", {signal: controller.signal}).then(setApps, cause => {
-      if (!controller.signal.aborted) setError(message(cause));
-    });
-    return () => controller.abort();
-  }, [api, attempt]);
-
-  const catalog = apps ?? [];
+  const problem = error || connections.error || (loadError && message(loadError));
+  const { catalog, categories, byApp } = useMemo(() => {
+    const catalog = apps ?? [];
+    const byApp = new Map(catalog.map(app => [app, category(app)]));
+    const present = new Set(byApp.values());
+    const categories = [...groups.map(([name]) => name), "Other"].filter(name => present.has(name));
+    return { catalog, categories, byApp };
+  }, [apps]);
   const connected = catalog.filter(app => connections.rows?.some(row => row.app === app.slug && row.status === "connected"));
   const demo = connections.rows?.find(row => row.app === "fixture-inbox" && row.status === "connected");
-  const visible = catalog.filter(app => [app.name,app.slug,app.description,...app.categories].some(value => value.toLowerCase().includes(search.trim().toLowerCase())));
-  const categories = [...groups.map(([name]) => name), "Other"].filter(name => catalog.some(app => category(app) === name));
+  const query = search.trim().toLowerCase();
+  const visible = query ? catalog.filter(app => [app.name,app.slug,app.description,...app.categories].some(value => value.toLowerCase().includes(query))) : catalog;
   const tabs = ["All", ...categories.slice(0,4)];
   const more = categories.slice(4);
   const sections: [string, ManagedApp[]][] = [];
   if (filter !== "All") {
-    sections.push([filter, visible.filter(app => filter === "Connected" ? connected.includes(app) : category(app) === filter)]);
+    sections.push([filter, visible.filter(app => filter === "Connected" ? connected.includes(app) : byApp.get(app) === filter)]);
   } else if (search.trim()) {
     sections.push(["Search results", visible]);
   } else {
     const featured = popular.flatMap(slug => visible.filter(app => app.slug === slug));
     if (featured.length) sections.push(["Popular apps", featured]);
-    for (const name of categories) sections.push([name, visible.filter(app => !featured.includes(app) && category(app) === name)]);
+    for (const name of categories) sections.push([name, visible.filter(app => !featured.includes(app) && byApp.get(app) === name)]);
   }
   function select(name: string) {
     setFilter(name);
@@ -127,10 +139,10 @@ function AppList({ api, onClose }: Props & { onClose: () => void }) {
       </div>
     </header>
     <div ref={list} className="min-h-0 flex-1 space-y-9 overflow-y-auto overscroll-contain px-5 pt-5 pb-4 md:px-9">
-      {(error || connections.error) && <div role="alert" className="flex items-center gap-3 text-destructive">{error || connections.error}
-        <Button variant="outline" onClick={() => {setError(undefined); setAttempt(value => value+1); void connections.refresh();}}>Retry</Button></div>}
-      {!apps && !error && <p role="status">Loading apps…</p>}
-      {apps && !connections.error && !error && !sections.some(([,items]) => items.length > 0) &&
+      {problem && <div role="alert" className="flex items-center gap-3 text-destructive">{problem}
+        <Button variant="outline" onClick={() => {setError(undefined); if (loadError) void refetch(); void connections.refresh();}}>Retry</Button></div>}
+      {!apps && !problem && <p role="status">Loading apps…</p>}
+      {apps && !problem && (filter !== "Connected" || connections.rows) && !sections.some(([,items]) => items.length > 0) &&
         <div className="flex flex-col items-center pt-6 text-muted-foreground">
           <BotPortrait><BotAvatar avatar={{shape:"magnifier", color:"#14b3a5"}} size={74} still/></BotPortrait>
           <p role="status">{filter === "Connected" && !search.trim() ? "No apps connected yet." : "No matching apps."}</p>
