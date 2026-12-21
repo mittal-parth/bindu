@@ -85,7 +85,7 @@ function StoryArt({ story }: { story: typeof stories[number] }) {
   </div>;
 }
 
-/** The progress bar is the playback clock. Reduced motion leaves the examples manual. */
+/** The current dot is the playback clock. Reduced motion leaves the examples manual. */
 function StoryTour({ onNext }: { onNext(): void }) {
   const [index, select] = useState(0);
   const [playback, setPlayback] = useState<"playing" | "paused" | "ended">("playing");
@@ -100,29 +100,29 @@ function StoryTour({ onNext }: { onNext(): void }) {
   }
 
   return <div className="welcome-note story-tour" data-playback={playback}>
-    <div className="story-controls" role="group" aria-label="Explore Bindu">
-      {stories.map(({name}, i) => <button key={name} aria-pressed={i === index} onClick={() => {
-        select(i);
-        if (i !== index) setPlayback("playing");
-      }}>
-        {name}
-        <span>{i === index && <span onAnimationEnd={advance} />}</span>
-      </button>)}
-      <Button className="size-11 rounded-full motion-reduce:hidden" variant="ghost" size="icon" onClick={toggle}
-        aria-label={playback === "ended" ? "Replay tour" : playback === "playing" ? "Pause tour" : "Play tour"}>
-        {playback === "ended" ? <RotateCcw /> : playback === "playing" ? <Pause /> : <Play />}
-      </Button>
-    </div>
     <StoryArt key={story.name} story={story} />
     <div className="story-copy" aria-live={playback === "playing" ? "off" : "polite"}>
       {stories.map((item, i) => <div key={item.name} className={i === index ? "current-story" : "invisible"}>
-        <h1>{item.title} <PenUnderline>{item.emphasis}</PenUnderline></h1>
+        <h2 className="sr-only">{item.title} {item.emphasis}</h2>
         <p>{item.detail}</p>
         <div className="welcome-exchange">
           <p><span className="sr-only">You asked </span>{item.ask}</p>
           <p><span className="sr-only">Bot replied </span>{item.reply}</p>
         </div>
       </div>)}
+    </div>
+    <div className="story-controls" role="group" aria-label="Explore Bindu">
+      {stories.map(({name}, i) => <button key={name} aria-label={name} aria-pressed={i === index} onClick={() => {
+        select(i);
+        if (i !== index) setPlayback("playing");
+      }}>
+        {/* The current dot's invisible animation is the playback clock. */}
+        <span key={i === index ? index : undefined} onAnimationEnd={i === index ? advance : undefined} />
+      </button>)}
+      <Button className="size-9 rounded-full text-muted-foreground motion-reduce:hidden" variant="ghost" size="icon" onClick={toggle}
+        aria-label={playback === "ended" ? "Replay tour" : playback === "playing" ? "Pause tour" : "Play tour"}>
+        {playback === "ended" ? <RotateCcw /> : playback === "playing" ? <Pause /> : <Play />}
+      </Button>
     </div>
     <Button className="next-step" onClick={onNext}>Continue <ArrowRight /></Button>
   </div>;
@@ -156,7 +156,7 @@ export function Welcome({ api, installed, empty, onFinish }: {
       </span>}
       <Button variant="ghost" className="h-11" disabled={busy} onClick={() => onFinish(false)}>Skip</Button>
     </header>
-    <div ref={heading} tabIndex={-1} className="my-auto outline-none">
+    <div ref={heading} tabIndex={-1} className={`${setup ? "my-auto" : "story-stage"} outline-none`}>
       {setup ? <div className="welcome-note device-setup">
         <div className="setup-intro">
           <div className="welcome-post"><Doodle bot="mango" working /><Plane /></div>
