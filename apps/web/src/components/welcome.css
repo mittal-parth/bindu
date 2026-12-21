@@ -124,34 +124,35 @@
 .story-tour, .device-setup { width: min(100%, 28rem); }
 .story-tour { display: grid; justify-items: center; }
 .story-tour h1, .device-setup h1 { font-size: clamp(1.875rem, 9vw, 3.25rem); }
+/* Small dots stand in for labels; the scene itself says what each story is about. */
 .story-controls {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  margin-bottom: var(--space-md);
+  justify-content: center;
+  margin-block: var(--space-md) var(--space-lg);
 }
 .story-controls button[aria-pressed] {
-  flex: 1;
-  height: 44px;
-  color: var(--ink-soft);
-  font-size: .875rem;
-  font-weight: 600;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 2.75rem;
 }
-.story-controls button[aria-pressed=true] { color: var(--ink); }
-.story-controls span {
-  display: block;
-  border-radius: var(--radius-pill);
-  height: .25rem;
-  background: var(--border);
-  margin-top: var(--space-xs);
+.story-controls button[aria-pressed] span {
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--ink) 22%, transparent);
+  transition: background-color .3s var(--ease-out);
 }
-.story-controls span span { transform-origin: left; background: var(--print); }
+.story-controls button[aria-pressed=true] span { background: var(--ink); }
+/* Hang the pause button off the side so the dots themselves stay centered. */
+.story-controls > button:last-child { position: absolute; left: 100%; margin-left: var(--space-xs); }
 .story-art {
   position: relative;
   width: min(100%, 48vh);
   --sky: var(--color-sky);
-  margin-bottom: var(--space-lg);
+  margin-bottom: var(--space-xl);
 }
 .story-art[data-scene="Apps"] { --sky: var(--color-pink); }
 .story-art[data-scene="Browse"] { --sky: var(--lemon); }
@@ -198,6 +199,25 @@
 /* Size every scene to the longest example so the controls stay put. */
 .story-copy { width: 100%; display: grid; }
 .story-copy > div { grid-area: 1 / 1; }
+.story-copy > div > p {
+  color: var(--ink-soft);
+  max-width: 35ch;
+  margin-inline: auto;
+  text-wrap: pretty;
+}
+.story-copy .welcome-exchange { margin-block: var(--space-xl) 0; font-size: .8125rem; }
+/* Smaller than a real chat so the bubbles read as an example, not as buttons. */
+.story-copy .welcome-exchange p { padding: var(--space-xs) var(--space-sm); line-height: 1.4; }
+@media (width < 56rem) {
+  /* Fill the screen: the story is centered in the free space, with the dots and Continue
+     kept together at the bottom like an app's primary action. */
+  .story-stage { flex: 1; display: flex; }
+  .story-stage .story-tour { margin: 0 auto; padding-block: var(--space-md) var(--space-lg); grid-template-rows: 1fr auto auto 1fr auto auto; }
+  .story-stage .story-art { grid-row: 2; }
+  .story-stage .story-copy { grid-row: 3; }
+  .story-stage .story-controls { grid-row: 5; margin-block: var(--space-lg) var(--space-sm); }
+  .story-tour .next-step { grid-row: 6; width: min(100%, 20rem); min-height: 3.25rem; }
+}
 .setup-intro h1 + p { text-wrap: balance; }
 .welcome-post {
   display: flex;
@@ -235,10 +255,16 @@
     text-align: left;
   }
   .story-tour .story-art { grid-area: 1 / 1 / 4; width: 100%; margin: 0; }
-  .story-controls { grid-column: 2; margin-bottom: var(--space-xl); }
-  .story-copy h1 + p, .setup-intro h1 + p { margin-inline: 0; }
+  .story-stage { margin-block: auto; }
+  /* The story column reads as one centered card: description, chat, dots, then Continue. */
+  .story-controls { grid-column: 2; justify-self: center; margin-block: var(--space-lg) var(--space-sm); }
+  .story-copy > div > p { text-align: center; }
+  /* Desktop has room for full-size bubbles beside the scene. */
+  .story-copy .welcome-exchange { font-size: var(--text-chat); }
+  .story-copy .welcome-exchange p { padding: var(--space-sm) var(--space-md); }
+  .setup-intro h1 + p { margin-inline: 0; }
   .welcome-exchange { margin-inline: 0; }
-  .story-tour .next-step { justify-self: start; }
+  .story-tour .next-step { justify-self: center; width: min(100%, 16rem); }
   .setup-intro .welcome-post { justify-content: start; }
   .welcome-post .doodle { width: 10rem; }
   .welcome-post .sky-plane { width: 9rem; }
@@ -249,29 +275,28 @@
 @media (width < 56rem) and (height < 880px) {
   .story-art { width: min(100%, 40vh); margin-bottom: var(--space-md); }
   .story-tour { padding-top: 0; }
-  .welcome-exchange { margin-block: var(--space-sm); min-height: 0; }
+  .welcome-exchange { min-height: 0; }
+  .story-copy .welcome-exchange { margin-top: var(--space-lg); }
 }
 @media (height < 46rem) {
   .welcome > header { padding-block: var(--space-xs); }
   .welcome-note { padding-block: var(--space-xs) var(--space-md); }
   .welcome-note > .bindu-mark { width: 4rem; height: 4rem; }
   .welcome-field { margin-top: auto; }
-  .story-controls { margin-bottom: 0; }
-  .story-art { width: min(100%, 29vh); margin-bottom: var(--space-xs); }
-  .story-copy h1 + p, .setup-intro h1 + p { margin-top: var(--space-md); font-size: .875rem; }
+  .story-controls { margin-block: var(--space-xs); }
+  .story-art { width: min(100%, 38vh); margin-bottom: var(--space-md); }
+  .story-copy > div > p { font-size: .875rem; }
+  .story-copy .welcome-exchange { margin-top: var(--space-md); }
+  .setup-intro h1 + p { margin-top: var(--space-md); font-size: .875rem; }
   .welcome-exchange p { padding-block: var(--space-xs); font-size: .875rem; }
   .welcome-post .doodle, .welcome-post .sky-plane { width: 4rem; }
   .welcome-post { margin-bottom: var(--space-xs); }
   .setup-actions { margin-top: var(--space-md); }
   .setup-actions li strong { font-size: .9375rem; }
 }
-@media (width < 24rem) {
-  .story-controls { gap: var(--space-xs); }
-  .story-controls button[aria-pressed] { font-size: .8125rem; }
-}
 
 @media (prefers-reduced-motion: no-preference) {
-  .story-controls span span { animation: story-progress 7s linear both; }
+  .story-controls button[aria-pressed=true] span { animation: story-timer 7s linear both; }
   .story-clouds { animation: drift-cloud 7s linear both; }
   .story-sun { animation: sunrise 2s var(--ease-out) backwards; }
   .story-clock { transform-origin: 87px 123px; animation: ring-clock .35s var(--ease-in-out) 1.4s 3; }
@@ -297,9 +322,10 @@
   }
   .welcome .story-tour:is([data-playback=paused], [data-playback=ended]) * { animation-play-state: paused; }
   @media (hover: hover) {
-    .story-controls button:hover { color: var(--print); }
+    .story-controls button[aria-pressed=false]:hover span { background: color-mix(in oklab, var(--ink) 45%, transparent); }
   }
-  @keyframes story-progress { from { transform: scaleX(0); } }
+  /* Changes nothing visible; its end advances the tour. */
+  @keyframes story-timer { from { opacity: 1; } to { opacity: 1; } }
   @keyframes meet-pip {
     from { opacity: 0; transform: scale(.55); }
     65% { transform: scale(1.08); }
