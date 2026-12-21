@@ -271,7 +271,7 @@ test("the illustrated tour plays once and can be paused, resumed and replayed", 
   await page.getByRole("button", { name: "Continue as Alice" }).click();
   const tour = page.getByRole("group", { name: "Explore Bindu" });
   const active = tour.getByRole("button", { pressed: true });
-  await expect(active).toHaveText("Create");
+  await expect(active).toHaveAccessibleName("Create");
   await tour.getByRole("button", { name: "Pause tour" }).click();
   await expect(page.locator(".story-name")).toHaveCSS("animation-play-state", "paused");
   await tour.getByRole("button", { name: "Play tour" }).click();
@@ -280,9 +280,9 @@ test("the illustrated tour plays once and can be paused, resumed and replayed", 
   for (const next of ["Schedule", "Browse", "Apps", "Replay tour"]) {
     await active.evaluate(button => button.getAnimations({ subtree: true }).forEach(a => a.updatePlaybackRate(12)));
     if (next === "Replay tour") await tour.getByRole("button", { name: next }).click();
-    else await expect(active).toHaveText(next);
+    else await expect(active).toHaveAccessibleName(next);
   }
-  await expect(active).toHaveText("Create");
+  await expect(active).toHaveAccessibleName("Create");
 });
 
 test("first sign-in shows a skippable example and device setup once per account", async ({ page }) => {
