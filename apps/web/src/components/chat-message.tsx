@@ -57,6 +57,7 @@ export function ChatMessage({ children, sender, ...props }: MessageProps & { chi
     {distance > 0 && <Reply aria-hidden className={`absolute size-4 ${assistant ? "left-2" : "right-2 -scale-x-100"}`}
       style={{ opacity: distance === replyDistance ? 1 : distance / (2 * replyDistance) }} />}
     <MessageContent {...swipe} data-testid={assistant ? "assistant-reply" : undefined}
+      data-reply-text={assistant ? quote.text : undefined}
       data-swiping={distance > 0 || undefined}
       onTouchStart={event => { if (event.touches.length > 1) resetSwipe(); }}
       onTouchCancel={resetSwipe}

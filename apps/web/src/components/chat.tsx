@@ -3,7 +3,7 @@
 import { AppQuestion } from "./app-connections";
 import { ApprovalCard, QuestionCard } from "./chat-decisions";
 import { Dictation } from "./dictation";
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { X, LoaderCircle, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message } from "@/lib/api";
 import type { Approval, Bot, BotScreen, ChatRun, Run, ReplyQuote, QuestionAnswer } from "@/lib/contracts";
@@ -24,6 +24,7 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "./ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "./ai-elements/message";
+import { ariaKeys, comboFor, formatCombo, modalOpen, listenForShortcuts, runShortcut, useApple, type ShortcutId } from "@/lib/shortcuts";
 
 export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }: { header: ReactNode; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void }) {
   const chat = useRef<HTMLElement>(null);
@@ -63,6 +64,28 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
       promptRef.current?.setSelectionRange(cursor, cursor);
     });
   }, [prompt]);
+  const apple = useApple();
+  const [notice, setNotice] = useState<string>();
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(undefined), 1800);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const unlessModal = (action: () => boolean | void) => () => modalOpen() ? false : action();
+  const handleShortcut = useEffectEvent((id: ShortcutId, event: KeyboardEvent) => runShortcut({
+    focusInput: unlessModal(() => { promptRef.current?.focus(); }),
+    attach: unlessModal(() => {
+      if (pending || dictating || files.length >= limits.count) return false;
+      picker.current?.click();
+    }),
+    copyReply: unlessModal(() => {
+      // Copy the raw reply, as the message menu's Copy does, rather than the rendered text.
+      const text = [...(chat.current?.querySelectorAll<HTMLElement>("[data-reply-text]") ?? [])].at(-1)?.dataset.replyText;
+      if (!text) return false;
+      navigator.clipboard.writeText(text).then(() => setNotice("Copied last reply"), () => setNotice("Couldn’t copy"));
+    }),
+  }, id, event));
+  useEffect(() => listenForShortcuts(handleShortcut), []);
   const path = `${botPath(bot.id)}/runs`;
   const newest = runs?.at(-1);
   function attach(list: FileList) {
@@ -140,6 +163,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
       <ConversationScrollButton aria-label="Scroll to latest message" />
     </Conversation>
     <div className="mobile-dock mx-auto w-full max-w-4xl shrink-0 px-4 pt-2 pb-6">
+      {notice && <p role="status" className="mb-2 text-center text-sm text-muted-foreground">{notice}</p>}
       {(error || history.error) && <p role="alert" className="mb-2 text-sm text-destructive">{error || history.error?.message}</p>}
       {!pending && reply && <div role="region" aria-label="Replying to" className="mx-2 mb-2 flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-2">
         <ReplyPreview quote={reply} botName={bot.name} />
@@ -160,14 +184,22 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
           event.target.value = "";
         }} />
         {!dictating && <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full border-4 bg-muted" aria-label="Attach images"
-          title="Attach up to 10 images, 5 MB each" disabled={pending || files.length >= limits.count} onClick={() => {
+          title={`Attach up to 10 images, 5 MB each (${formatCombo(comboFor("attach"), apple)})`} aria-keyshortcuts={ariaKeys(comboFor("attach"))} disabled={pending || files.length >= limits.count} onClick={() => {
             void trigger("selection");
             picker.current?.click();
           }}><PenIcon name="plus" className="size-5" /></Button>}
         <Textarea rows={1} ref={promptRef} readOnly={pending || dictating} onPaste={event => {
           if (event.clipboardData.files.length) { event.preventDefault(); attach(event.clipboardData.files); }
-        }} aria-label="Message" maxLength={20000} placeholder={`Ask ${bot.name}…`} enterKeyHint="enter" value={pending ? "" : prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1 md:px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
-          if (event.key === "Escape" && reply && !event.nativeEvent.isComposing) selectReply();
+        }} aria-label="Message" aria-keyshortcuts="Shift+Escape" maxLength={20000} placeholder={`Ask ${bot.name}…`} enterKeyHint="enter" value={pending ? "" : prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1 md:px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape" && reply) selectReply();
+          // Enter sends and Shift+Enter adds a line, as in ChatGPT and Claude. Touch keyboards keep
+          // Enter for new lines; ⌘/Ctrl+Enter sends everywhere.
+          const mod = event.metaKey || event.ctrlKey;
+          if (event.key === "Enter" && !event.shiftKey && !event.altKey && (mod || !window.matchMedia("(pointer: coarse) and (hover: none)").matches)) {
+            event.preventDefault();
+            void send();
+          }
         }} />
         {dictating ? <Dictation api={api} botId={bot.id} onFinish={finishDictation} /> :
           <Button type="button" variant="ghost" size="icon-lg" className="size-11 rounded-full border-4 bg-muted" disabled={pending}
@@ -177,7 +209,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
               setError(undefined);
               setDictating(true);
             }}><PenIcon name="mic" className="size-5" /></Button>}
-        <Button aria-label="Send message" type="button" onClick={send} size="icon-lg" className="size-11 rounded-full border-4" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
+        <Button aria-label="Send message" title="Send (Enter)" aria-keyshortcuts="Enter" type="button" onClick={send} size="icon-lg" className="size-11 rounded-full border-4" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
       </form>
     </div>
   </section>
