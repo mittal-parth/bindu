@@ -106,7 +106,7 @@ test("Send shows the draft before activity, dismisses the keyboard and recovers 
     await route.continue();
   }, {times:1});
   await input.fill("First");
-  await input.press("Enter");
+  await input.press("Shift+Enter");
   await input.pressSequentially("Second");
   await expect(input).toHaveValue("First\nSecond");
   await expect(bubble).toHaveCount(0);
@@ -172,7 +172,7 @@ test("copy and reply apply to a single message and preserve the draft", async ({
   await assistant.getByRole("button", {name:"More message options"}).click();
   await menu.getByRole("menuitem", {name:"Reply"}).click();
   await expect(input).toBeFocused();
-  await input.press("Enter");
+  await input.press("Shift+Enter");
   await expect(input).toHaveValue("What about the back?\n");
   await expect(preview).toHaveCount(1);
   await expect(log.locator(".is-user")).toHaveCount(1);

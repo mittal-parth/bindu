@@ -1,9 +1,9 @@
 "use client";
 /** Bot navigation, settings and one chat per bot, adapted from Companion's shell. */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from "react";
 import Link, { type LinkProps } from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, Pencil, LogOut, Settings } from "lucide-react";
+import { Keyboard, Menu, Pencil, LogOut, Settings } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot, BotListItem } from "@bindu/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
@@ -23,11 +23,14 @@ import { SettingsDialog } from "./settings-dialog";
 import { Chat } from "./chat";
 import { ThemeToggle } from "./theme-toggle";
 import { Button } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { cn } from "@/lib/utils";
+import { ariaKeys, comboFor, formatCombo, inTextField, modalOpen, listenForShortcuts, runShortcut, useApple, type ShortcutId } from "@/lib/shortcuts";
+import { readStoredThemeChoice, saveThemeChoice, themeChoices } from "@/lib/theme";
+import { ShortcutsDialog } from "./shortcuts-dialog";
 
 export function BotShell({ account, clientAuth }: { account: Account; clientAuth: ClientAuth }) {
   // One in-memory cache per authenticated shell. Navigation keeps the shell mounted.
@@ -44,6 +47,8 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   const [modal, setModal] = useState<"new" | Bot | null>(null);
   const [visit, setVisit] = useState(() => firstVisit(account.id));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const apple = useApple();
   useEffect(() => {
     // Push is optional. Keep chat available if service workers are disabled.
     void prepareApp(api).catch(() => {});
@@ -107,6 +112,61 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     };
   }
 
+  /** Focus whichever bot search field is on screen: the sidebar one on desktop, the dock one on phones. */
+  function focusSearch() {
+    requestAnimationFrame(() => {
+      const field = [...document.querySelectorAll<HTMLInputElement>("nav[aria-label=Bots] input[type=search]")].find(input => input.offsetParent);
+      field?.focus();
+      field?.select();
+    });
+  }
+
+  function botLinks() {
+    return [...document.querySelectorAll<HTMLAnchorElement>("nav[aria-label=Bots] a[data-bot-link]")];
+  }
+
+  /** Move through the bot list with the arrow keys, like a menu. */
+  function moveFocus(from: HTMLElement, step: 1 | -1) {
+    const links = botLinks();
+    const next = links[links.indexOf(from as HTMLAnchorElement) + step];
+    if (next) next.focus();
+    else if (step === -1 && searchOpen) focusSearch();
+  }
+
+  function openAdjacentBot(step: 1 | -1, event: KeyboardEvent) {
+    // Alt+arrow moves the caret in a field with text, so leave typing alone.
+    if (!bots?.length || (inTextField(event.target) && (event.target as HTMLInputElement).value)) return false;
+    const index = active ? bots.findIndex(bot => bot.id === active.id) : -1;
+    const next = bots[(index + step + bots.length) % bots.length];
+    navigate(botPath(next.id));
+  }
+
+  // Page shortcuts pause while a dialog has focus, apart from the shortcut list itself.
+  const unlessModal = (action: (event: KeyboardEvent) => boolean | void) => (event: KeyboardEvent) => modalOpen() ? false : action(event);
+  const handleShortcut = useEffectEvent((id: ShortcutId, event: KeyboardEvent) => runShortcut({
+    search: unlessModal(() => {
+      if (window.matchMedia("(width < 48rem)").matches) showBots(true);
+      else setSearchOpen(true);
+      focusSearch();
+    }),
+    newBot: unlessModal(() => setModal("new")),
+    newBotAlt: unlessModal(() => setModal("new")),
+    previousBot: unlessModal(event => openAdjacentBot(-1, event)),
+    nextBot: unlessModal(event => openAdjacentBot(1, event)),
+    schedules: unlessModal(() => active ? showDetails(!schedules) : false),
+    theme: unlessModal(() => {
+      const index = themeChoices.indexOf(readStoredThemeChoice());
+      saveThemeChoice(themeChoices[(index + 1) % themeChoices.length]);
+    }),
+    settings: unlessModal(() => setSettingsOpen(true)),
+    help: () => {
+      if (shortcutsOpen) return setShortcutsOpen(false);
+      if (modalOpen()) return false;
+      setShortcutsOpen(true);
+    },
+  }, id, event));
+  useEffect(() => listenForShortcuts(handleShortcut), []);
+
   async function save(name: string, instructions: string, avatar: ChosenAvatar) {
     if (modal && modal !== "new") {
       const updated = await api.json<Bot>(botPath(modal.id), patch({ name, instructions, avatar }));
@@ -149,7 +209,8 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           <div className="text-muted-foreground">{account.label}</div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}><Settings /> Settings</DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}><Settings /> Settings<DropdownMenuShortcut>{formatCombo(comboFor("settings"), apple)}</DropdownMenuShortcut></DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11 max-md:hidden" onSelect={() => setShortcutsOpen(true)}><Keyboard /> Keyboard shortcuts<DropdownMenuShortcut>{formatCombo(comboFor("help"), apple)}</DropdownMenuShortcut></DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="min-h-11" onSelect={() => void disablePush(api).catch(() => {}).then(() => { queryClient.clear(); return signOut(); })}><LogOut /> Sign out</DropdownMenuItem>
       </DropdownMenuContent>
@@ -165,6 +226,17 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           setSearchOpen(true);
         }}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter" && filtered?.[0]) {
+            event.preventDefault();
+            navigate(botPath(filtered[0].id));
+            return;
+          }
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            botLinks()[0]?.focus();
+            return;
+          }
           if (event.key !== "Escape") return;
           setQuery("");
           setSearchOpen(false);
@@ -178,7 +250,8 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     <header className="chat-header absolute inset-x-0 top-0 z-10 grid items-center px-3 sm:px-5">
       <Button variant="ghost" aria-label="Open navigation" size="icon-lg" className="size-11 rounded-full md:hidden" onClick={() => showBots(true)}><Menu /></Button>
       {active && <h1 aria-label={active.name} className="col-start-2 min-w-0">
-        <button ref={titleButton} aria-expanded={schedules} aria-label={`Schedules for ${active.name}`} title="Schedules and screen"
+        <button ref={titleButton} aria-expanded={schedules} aria-label={`Schedules for ${active.name}`} title={`Schedules and screen (${formatCombo(comboFor("schedules"), apple)})`}
+          aria-keyshortcuts={ariaKeys(comboFor("schedules"))}
           className="bot-title flex h-11 max-w-full items-center gap-1.5 rounded-full pl-2 pr-4 text-[15px] font-semibold tracking-tight"
           onClick={() => showDetails(!schedules)}>
           <BotAvatar avatar={active.avatar ?? defaultAvatar} size={30} followPointer={false} />
@@ -195,11 +268,12 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
         {profile(true)}
         <div className="flex gap-2">
           <ThemeToggle className="size-11 md:hidden" />
-          <Button ref={searchButton} aria-label="Search bots" aria-expanded={searchOpen} variant="outline" size="icon-lg" className="hidden size-10 rounded-full md:inline-flex"
+          <Button ref={searchButton} aria-label="Search bots" aria-expanded={searchOpen} title={`Search bots (${formatCombo(comboFor("search"), apple)})`}
+            aria-keyshortcuts={ariaKeys(comboFor("search"))} variant="outline" size="icon-lg" className="hidden size-10 rounded-full md:inline-flex"
             onClick={() => { setQuery(""); setSearchOpen(!searchOpen); }}>
             <PenIcon name="search" className="size-5" />
           </Button>
-          <Button aria-label="New bot" variant="outline" size="icon-lg" className="size-11 rounded-full md:size-10" onClick={() => setModal("new")}><PenIcon name="plus" className="size-5" /></Button>
+          <Button aria-label="New bot" title={`New bot (${formatCombo(comboFor("newBot"), apple)})`} aria-keyshortcuts={`${ariaKeys(comboFor("newBot"))} ${ariaKeys(comboFor("newBotAlt"))}`} variant="outline" size="icon-lg" className="size-11 rounded-full md:size-10" onClick={() => setModal("new")}><PenIcon name="plus" className="size-5" /></Button>
         </div>
       </div>
       {searchOpen && <div className="hidden px-3 pb-2 md:flex">{search}</div>}
@@ -208,10 +282,13 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           <ContextMenu.Root key={bot.id}>
             <ContextMenu.Trigger asChild>
               <Link {...shellLink(botPath(bot.id))} aria-current={bot.id === active?.id ? "page" : undefined}
-                aria-keyshortcuts="Shift+F10" onKeyDown={(event) => {
+                data-bot-link aria-keyshortcuts="Shift+F10" onKeyDown={(event) => {
                   if (event.shiftKey && event.key === "F10") {
                     event.preventDefault();
                     setModal(bot);
+                  } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !event.altKey && !event.metaKey && !event.ctrlKey) {
+                    event.preventDefault();
+                    moveFocus(event.currentTarget, event.key === "ArrowDown" ? 1 : -1);
                   }
                 }}
                 className="flex min-w-0 shrink-0 items-center gap-2.5 rounded-2xl px-2.5 py-2.5 select-none hover:bg-sidebar-accent/65 data-[state=open]:bg-sidebar-accent aria-[current=page]:bg-sidebar-accent focus-visible:-outline-offset-2">
@@ -264,6 +341,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           </main>}
       </div>
     </section>
+    {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
     {settingsOpen && <SettingsDialog api={api} onClose={() => setSettingsOpen(false)} />}
     {modal && <BotForm key={modal === "new" ? modal : modal.id} existing={modal === "new" ? undefined : modal} botCount={bots?.length ?? 0} onSave={save} onClose={() => setModal(null)} />}
   </div>;
