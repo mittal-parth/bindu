@@ -28,6 +28,8 @@ export type OwnerState = {
   /** Fixed harness per bot; bases make streamed replay relative to the admitted turn. */
   botEngines: Record<string,"fixture" | "sarvam">;
   baseByRun: Record<string,number>;
+  /** Last run per bot already read by background memory capture. */
+  memoryCaptured?: Record<string, string>;
 };
 
 export const newOwnerState = (): OwnerState => ({

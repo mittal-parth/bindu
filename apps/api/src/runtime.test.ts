@@ -535,3 +535,28 @@ test("background connection check resumes only the owner’s pending turn once",
     vi.unstubAllEnvs();
   }
 },15000);
+
+test("memory is shared by one user's bots, private from other users, and guarded against stale editor saves", async () => {
+  const travel = await parsed<Bot>(await request("bots","POST",{name:"Travel",instructions:""}));
+  const food = await parsed<Bot>(await request("bots","POST",{name:"Food",instructions:""}));
+  const say = async (bot: Bot, prompt: string) => {
+    const run = await parsed<Run>(await request(`bots/${bot.id}/runs`,"POST",{prompt}));
+    await wait(300);
+    return (await events(await request(`bots/${bot.id}/runs/${run.id}/events`))).filter(e=>e.type==="text").map(e=>e.text).join("");
+  };
+  expect(await parsed(await request("memory"))).toMatchObject({text:"", enabled:true});
+  expect(await say(travel, "/remember Prefers trains over flights")).toBe("Saved: Prefers trains over flights");
+  expect(await say(food, "/remember Vegetarian")).toBe("Saved: Vegetarian");
+  const shared = await parsed<{text:string; version:number}>(await request("memory"));
+  expect(shared.text).toBe("- Prefers trains over flights\n- Vegetarian");
+  expect(await parsed(await request("memory","GET",undefined,"fixture-bob"))).toMatchObject({text:""});
+  expect(await say(food, "/remember My api key is sk-live1234567890abcdef")).toBe("Saved: My api key is [redacted]");
+  expect((await request("memory","PUT",{text:"- Edited", version:shared.version})).status).toBe(409);
+  const latest = await parsed<{version:number}>(await request("memory"));
+  expect(await parsed(await request("memory","PUT",{text:"- Edited", version:latest.version}))).toMatchObject({text:"- Edited"});
+  expect(await say(travel, "/forget Edited")).toBe("Removed: Edited");
+  expect(await parsed(await request("memory","PATCH",{enabled:false}))).toMatchObject({enabled:false});
+  expect(await say(travel, "/remember Anything")).toBe("Memory is turned off in Settings.");
+  expect((await request("memory","PUT",{text:"x"}).then(r=>r.status))).toBe(400);
+  await request("memory","PATCH",{enabled:true});
+});

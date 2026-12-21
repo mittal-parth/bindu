@@ -12,6 +12,7 @@ import { dictate, audioClip } from "./dictation.js";
 import { limitMessage, planUsage } from "./usage.js";
 import { terminal } from "./state.js";
 import { scheduleInput } from "./schedules.js";
+import { memoryLimits } from "./memory.js";
 
 const avatarInput = z.object({ shape: z.string(), color: z.string(), material: z.string().optional() }).strict().transform((input, ctx) => {
   const avatar = parseAvatar(input.shape, input.color, input.material);
@@ -131,6 +132,18 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
         return notFound();
       }
       if (resource === "usage" && path.length === 1 && method === "GET") return json(planUsage(await owner.usage()));
+      if (resource === "memory" && path.length === 1) {
+        if (method === "GET") return json(await owner.memory());
+        if (method === "PUT") {
+          const input = await body(request, z.object({ text: z.string().max(memoryLimits.bytes * 2), version: z.number().int().min(0) }).strict());
+          const result = await owner.saveMemory(input.text, input.version);
+          if (result === "conflict") return json({error:"Memory changed since you opened it. Reload to see the latest version."}, 409);
+          if (result === "too_large") return json({error:"Memory is too long. Remove some lines and try again."}, 413);
+          return json(result);
+        }
+        if (method === "PATCH") return json(await owner.setMemoryEnabled((await body(request, z.object({ enabled: z.boolean() }).strict())).enabled));
+        return notFound();
+      }
       const respond = (result: unknown, status = 200) => result == null ? notFound() : json(result, status);
       if (resource === "bots") {
         if (path.length === 1) {

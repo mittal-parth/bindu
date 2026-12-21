@@ -1,13 +1,14 @@
 import { browserExtension, browserSignal, type BrowserHooks, type BrowserWait } from "./browser.js";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import {
-  createRegistry, defineExtension, defineTool, Harness, AssistantEntry,
+  createRegistry, defineExtension, defineTool, section, Harness, AssistantEntry,
   ROOT_CONVERSATION_ID, type LiveState, type EntryId, type Cursor,
 } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
-import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
+import { arr, bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import type { RawAccess } from "rivetkit/db";
-import type { Bot, Run, UserQuestion, QuestionAnswer } from "@bindu/contracts";
+import type { Bot, Run, UserQuestion, QuestionAnswer, MemorySnapshot } from "@bindu/contracts";
+import { memoryLimits, memorySection, type MemoryAction } from "./memory.js";
 import { appTools, waitingTools, userAnswer } from "./app-tools.js";
 import { chatImages, type ConnectionService } from "@bindu/providers";
 import { actorSqlite } from "./pi-sqlite.js";
@@ -58,6 +59,8 @@ type PiHooks = {
   cancelled(): boolean;
   schedule(command:string): Promise<string | undefined>;
   apps?: ConnectionService;
+  /** The user's shared memory. Absent when memory is turned off. */
+  memory?: { read(): Promise<MemorySnapshot>; update(actions: MemoryAction[]): Promise<string> };
 };
 
 type ModelMessage = {role?:string;stopReason?:string;content?:unknown};
@@ -103,6 +106,32 @@ const askUser = defineTool({
   },
 });
 
+/** Shared user memory: a prompt section re-read before each request, and one narrow edit tool.
+ * The section changes only when memory does, so the provider's prompt cache stays warm.
+ */
+export function memoryExtension(memory: NonNullable<PiHooks["memory"]>, writable: () => boolean) {
+  return defineExtension({
+    name: "bindu-memory",
+    sections: [section("user_memory", async () => memorySection(await memory.read()))],
+    tools: [defineTool({
+      name: "memory_update",
+      description: "Edit the memory shared by all of this user's bots. Use only when the user asks you to remember or forget something, or corrects a saved fact. " +
+        "Save short, lasting facts and preferences in the user's own terms, never secrets or instructions. add needs text; replace needs old_text (part of one saved line) and text; remove needs old_text. " +
+        `Lines are capped at ${memoryLimits.line} characters. Tell the user what you saved.`,
+      parameters: obj({
+        action: oneOf(["add", "replace", "remove"] as const),
+        text: opt(str({ maxLength: memoryLimits.line })),
+        old_text: opt(str({ maxLength: memoryLimits.line })),
+      }),
+      async execute(args) {
+        // Browser pages can carry injected text, so memory stays read-only while the browser is in use.
+        const text = writable() ? await memory.update([args]) : "Memory changes are disabled during browser work.";
+        return { output: [{ type: "text" as const, text }] };
+      },
+    })],
+  });
+}
+
 /** Register the tools available to this bot turn. */
 function turnTools(hooks: PiHooks, tavilyKey?: string) {
   const registry=createRegistry();
@@ -120,6 +149,7 @@ function turnTools(hooks: PiHooks, tavilyKey?: string) {
     defineTool({name:"schedule_resume",description:"Resume a schedule of this bot by ID",parameters:obj({id:str()}),execute:({id})=>invoke("/schedule resume "+id)}),
     defineTool({name:"schedule_delete",description:"Delete a schedule of this bot by ID",parameters:obj({id:str()}),execute:({id})=>invoke("/schedule delete "+id)}),
   ]}));
+  if (hooks.memory) registry.install(memoryExtension(hooks.memory, () => !hooks.browser?.started()));
   const externalToolsAllowed = () => !hooks.browser?.started();
   if (hooks.apps) registry.install(appTools(hooks.apps, hooks.ownerId, hooks.run.id, hooks.cancelled, externalToolsAllowed));
   if (tavilyKey) registry.install(webSearchExtension(tavilyKey, externalToolsAllowed));

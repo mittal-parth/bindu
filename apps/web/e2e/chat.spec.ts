@@ -1418,3 +1418,40 @@ test("Sheets approvals show the destination and reviewable rows in chat history"
   expect(await card.evaluate(el => el.scrollWidth === el.clientWidth && el.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
   await capture(card,"sheets-approvals-mobile.png");
 });
+
+test("memory saved in one bot shows in Settings, can be edited, and can be turned off", async ({page}) => {
+  await signIn(page);
+  await createBot(page, "Memory one");
+  await send(page, "/remember Prefers window seats");
+  // Storage can outlive a failed local run, so an earlier save is also a pass.
+  await expect(page.getByTestId("assistant-reply").getByText(/^(Saved: Prefers window seats|Already saved\.)$/)).toBeVisible();
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Settings"}).click();
+  const dialog = page.getByRole("dialog", {name:"Settings"});
+  await dialog.getByRole("tab", {name:"Memory"}).click();
+  const text = dialog.getByRole("textbox", {name:"Saved memories"});
+  await expect(text).toHaveValue(/- Prefers window seats/);
+  await capture(dialog, "memory.png");
+  await text.fill((await text.inputValue()).replace("window seats", "aisle seats"));
+  await dialog.getByRole("button", {name:"Save", exact:true}).click();
+  await expect(dialog.getByText("Memory saved.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await createBot(page, "Memory two");
+  await send(page, "/forget aisle seats");
+  await expect(page.getByTestId("assistant-reply").getByText("Removed: Prefers aisle seats")).toBeVisible();
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Settings"}).click();
+  await dialog.getByRole("tab", {name:"Memory"}).click();
+  await expect(text).not.toHaveValue(/aisle seats/);
+  await dialog.getByRole("switch", {name:"Memory"}).click();
+  await expect(dialog.getByRole("switch", {name:"Memory"})).toHaveAttribute("aria-checked", "false");
+  await expect(text).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await send(page, "/remember Anything");
+  await expect(page.getByTestId("assistant-reply").getByText("Memory is turned off in Settings.")).toBeVisible();
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Settings"}).click();
+  await dialog.getByRole("tab", {name:"Memory"}).click();
+  await dialog.getByRole("switch", {name:"Memory"}).click();
+  await expect(dialog.getByRole("switch", {name:"Memory"})).toHaveAttribute("aria-checked", "true");
+});

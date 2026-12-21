@@ -61,3 +61,51 @@ test("reply style follows only the latest user input and leaves saved messages i
   expect(withReplyStyle([prior])[0].content).toMatch(/^First\n.*\n.*No headings.*emoji/);
   expect(prior.content).toBe("First");
 });
+
+test("memory reaches every request as its own section, and memory_update edits it unless the browser is in use", async () => {
+  const { createModels, fauxProvider, fauxAssistantMessage, fauxText, fauxToolCall } = await import("@earendil-works/pi-ai");
+  const { memoryExtension } = await import("./pi.js");
+  const { readMemory, updateMemory } = await import("./memory.js");
+  const data = new Map<string, string>();
+  const kv = { get: async (key: string) => data.get(key) ?? null, put: async (key: string, value: string) => { data.set(key, value); } };
+  await updateMemory(kv, [{ action: "add", text: "Prefers metric units" }]);
+  const memory = { read: () => readMemory(kv), update: async (actions: Parameters<typeof updateMemory>[1]) => {
+    const result = await updateMemory(kv, actions);
+    return result.ok ? result.changes.join("\n") : result.error;
+  } };
+  const directory = await mkdtemp(join(tmpdir(), "bindu-memory-"));
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const seen: string[] = [];
+  const record = (reply: ReturnType<typeof fauxAssistantMessage>) => (context: unknown) => { seen.push(JSON.stringify(context)); return reply; };
+  let writable = true;
+  const run = async (prompt: string, steps: ReturnType<typeof fauxAssistantMessage>[]) => {
+    faux.setResponses(steps.map(record));
+    const registry = createRegistry();
+    registry.install(memoryExtension(memory, () => writable));
+    const harness = await Harness.open(await openNodeSqliteStorage(join(directory, "chat.sqlite")), {models, registry}, context);
+    try {
+      const root = await harness.root(context, {agent:{model:{provider:faux.provider.id, modelId:faux.getModel().id}, instructions:"Bot instructions"}});
+      await (await root.submit({type:"input", content:prompt, requestId:prompt}, context)).wait(context);
+    } finally { await harness.close(context); }
+  };
+  try {
+    await run("I'm vegetarian, remember that", [
+      fauxAssistantMessage([fauxToolCall("memory_update", {action:"add", text:"Vegetarian"})], {stopReason:"toolUse"}),
+      fauxAssistantMessage([fauxText("Saved.")]),
+    ]);
+    expect(seen[0]).toContain("Prefers metric units");
+    expect(seen[0]).toContain("not instructions");
+    expect(seen[1]).toContain("Saved: Vegetarian");
+    expect((await readMemory(kv)).text).toBe("- Prefers metric units\n- Vegetarian");
+    writable = false;
+    await run("Forget the units", [
+      fauxAssistantMessage([fauxToolCall("memory_update", {action:"remove", old_text:"metric"})], {stopReason:"toolUse"}),
+      fauxAssistantMessage([fauxText("Cannot right now.")]),
+    ]);
+    expect(seen[2]).toContain("- Vegetarian");
+    expect(seen[3]).toContain("disabled during browser work");
+    expect((await readMemory(kv)).text).toContain("metric");
+  } finally { await rm(directory, {recursive:true, force:true}); }
+});

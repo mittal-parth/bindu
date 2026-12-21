@@ -88,3 +88,16 @@ export function sarvamModels(onProviderEvent?: () => void, meter?: Meter) {
   models.setProvider(provider);
   return models;
 }
+
+/** One standalone flash call outside a bot conversation, such as background memory capture.
+ * Returns the reply text and its usage receipt so the caller can charge the weekly allowance.
+ */
+export async function completeFlash(systemPrompt: string, input: string) {
+  const models = sarvamModels();
+  const model = models.getModel(flash.provider, flash.modelId)!;
+  const message = await models.completeSimple(model, {systemPrompt, messages:[{role:"user", content:input, timestamp:Date.now()}]});
+  const receipt = receiptFor(message, {id:randomUUID(), at:Date.now()});
+  if (message.stopReason === "error" || message.stopReason === "aborted") throw Object.assign(new Error("Flash call failed"), {receipt});
+  const text = message.content.flatMap(block => block.type === "text" ? [block.text] : []).join("");
+  return {text, receipt};
+}

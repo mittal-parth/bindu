@@ -78,7 +78,7 @@ function Features() {
       </a>
       <button className="memory-tile" aria-pressed={recall} onClick={() => setRecall(!recall)}>
         <Repeat2/>
-        <strong>Memory</strong><span>{recall ? "Next trip? Your bot checks trains first." : "Each bot uses past chats and saved preferences."}</span>
+        <strong>Memory</strong><span>{recall ? "Next trip? Your bot checks trains first." : "All your bots share what you tell them. Edit it anytime."}</span>
         <span className="memory-note" aria-live="polite">
           <Stamp/>
           <span>{recall ? "By rail, then!" : "I prefer trains."}</span>
