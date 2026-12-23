@@ -110,7 +110,8 @@ export function plainText(markdown: string) {
 
 /** Lead with the bot's name and say what it actually said, like any chat app. */
 export function notificationContent(state: OwnerState, run: Run) {
-  const title = state.bots.find(bot => bot.id === run.botId)?.name || "Bindu";
+  const name = clip(state.bots.find(bot => bot.id === run.botId)?.name || "Bindu", 120);
+  let title = name;
   const events = state.events.filter(event => event.runId === run.id);
   const prompt = plainText(run.prompt).replace(/\n/g, " ");
   let body: string;
@@ -118,8 +119,11 @@ export function notificationContent(state: OwnerState, run: Run) {
     case "waiting": {
       const approval = state.approvals.filter(item => item.runId === run.id && item.status === "pending").at(-1);
       const question = events.flatMap(event => event.type === "question" ? [event.question.question] : []).at(-1);
-      body = approval ? "Needs your approval: " + plainText(approval.summary)
-        : plainText(question ?? "") || "Has a question for you.";
+      // Android shows one body line by default, so the title says why and the body says what.
+      if (approval) {
+        title = `${name} needs approval`;
+        body = plainText(approval.summary) || "Review the request in Bindu.";
+      } else body = plainText(question ?? "") || "Has a question for you.";
       break;
     }
     case "completed": {
@@ -136,8 +140,7 @@ export function notificationContent(state: OwnerState, run: Run) {
       break;
     default: return null;
   }
-  const short = clip(title, 120);
-  return { title: short, body: clip(body, payloadBytes - jsonBytes(short)) };
+  return { title, body: clip(body, payloadBytes - jsonBytes(title)) };
 }
 
 /** Persist the alert with the status event. A later transition supersedes any unanswered request. */

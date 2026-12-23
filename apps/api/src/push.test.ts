@@ -116,7 +116,7 @@ test("an answer during a failed delivery cannot resurrect the approval retry", a
   const { c, state, send, run } = setup();
   state.approvals.push({ id:"draft", runId:run.id, summary:"private", status:"pending" });
   setStatus(state, run, "waiting");
-  expect(state.push.pending[0].body).toContain("approval");
+  expect(state.push.pending[0].title).toBe("Private needs approval");
   send.mockImplementationOnce(async () => {
     setStatus(state, run, "completed");
     throw new Error("timeout");
@@ -139,7 +139,7 @@ test("the bot name leads and the body carries what the bot actually said", async
   run.status = "waiting";
   expect(notificationContent(state, run)).toEqual({ title:"Private", body:"Which day works?" });
   state.approvals.push({ id:"a", runId:run.id, summary:"Send the **invoice** email", status:"pending" });
-  expect(notificationContent(state, run)!.body).toBe("Needs your approval: Send the invoice email");
+  expect(notificationContent(state, run)).toEqual({ title:"Private needs approval", body:"Send the invoice email" });
   run.status = "failed";
   expect(notificationContent(state, run)!.body).toBe("Couldn’t finish “secret”. Open Bindu for details.");
   run.status = "running";
