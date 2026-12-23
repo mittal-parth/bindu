@@ -40,9 +40,9 @@ test("install manifest, offline fallback and push display in Chromium", async ({
   });
   await session.send("ServiceWorker.deliverPushMessage", {
     origin: new URL(page.url()).origin, registrationId,
-    data: JSON.stringify({botId, body:"Your reply is ready.", tag:"test"}),
+    data: JSON.stringify({botId, title:"Chef", body:"Dal tadka tonight: soak the lentils first.", tag:"test"}),
   });
-  await expect.poll(() => worker.evaluate(() => self.displayed)).toEqual(["Bindu","Your reply is ready.",botId]);
+  await expect.poll(() => worker.evaluate(() => self.displayed)).toEqual(["Chef","Dal tadka tonight: soak the lentils first.",botId]);
   const destination = await worker.evaluate(async botId => {
     let target = "";
     let done: Promise<unknown> | undefined;

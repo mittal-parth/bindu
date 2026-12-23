@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { generateRequestDetails, generateVAPIDKeys, type sendNotification } from "web-push";
-import { armPush, deliverPush, pushEndpoint, subscribe, subscriptionInput, vapidDetails } from "./push.js";
-import { enqueue, newOwnerState, setStatus } from "./state.js";
+import { armPush, clip, deliverPush, notificationContent, pushEndpoint, subscribe, subscriptionInput, vapidDetails } from "./push.js";
+import { emit, enqueue, newOwnerState, setStatus } from "./state.js";
 
 const app = generateVAPIDKeys();
 const device = (name: string) => ({
@@ -123,5 +123,38 @@ test("an answer during a failed delivery cannot resurrect the approval retry", a
   });
   vi.advanceTimersByTime(3500);
   await deliverPush(c, send);
-  expect(state.push.pending).toMatchObject([{ attempt:0, body:"Your reply is ready." }]);
+  expect(state.push.pending).toMatchObject([{ attempt:0, title:"Private", body:"Your reply is ready." }]);
+});
+
+test("the bot name leads and the body carries what the bot actually said", async () => {
+  const { c, state, send, run } = setup();
+  emit(state, run.id, { type:"text", text:"## Plan\n\nHere is **the** [answer](https://x.test).\n- one" });
+  emit(state, run.id, { type:"question", question:{ id:"q", question:"Which `day` works?", options:[], multiple:false } });
+  emit(state, run.id, { type:"text", text:"Final **reply**\n\nwith `code`" });
+  setStatus(state, run, "completed");
+  vi.advanceTimersByTime(3500);
+  await deliverPush(c, send);
+  expect(JSON.parse(send.mock.calls[0][1] as string)).toMatchObject({ title:"Private", body:"Final reply\nwith code" });
+
+  run.status = "waiting";
+  expect(notificationContent(state, run)).toEqual({ title:"Private", body:"Which day works?" });
+  state.approvals.push({ id:"a", runId:run.id, summary:"Send the **invoice** email", status:"pending" });
+  expect(notificationContent(state, run)!.body).toBe("Needs your approval: Send the invoice email");
+  run.status = "failed";
+  expect(notificationContent(state, run)!.body).toBe("Couldn’t finish “secret”. Open Bindu for details.");
+  run.status = "running";
+  expect(notificationContent(state, run)).toBeNull();
+});
+
+test("long replies fill the payload without crossing the Web Push size limit", () => {
+  const { state, run } = setup();
+  emit(state, run.id, { type:"text", text:"नमस्ते 🙂 \"quoted\" ".repeat(400) });
+  run.status = "completed";
+  const content = notificationContent(state, run)!;
+  const bytes = Buffer.byteLength(JSON.stringify({ botId:run.id, ...content, tag:run.id.replaceAll("-", "") }));
+  expect(bytes).toBeLessThan(3_200);
+  expect(bytes).toBeGreaterThan(2_900);
+  expect(content.body.endsWith("…")).toBe(true);
+  expect(clip("short", 10)).toBe("short");
+  expect(clip("🙂🙂🙂", 9)).toBe("🙂…");
 });

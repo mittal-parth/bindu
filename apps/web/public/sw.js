@@ -12,8 +12,9 @@ self.addEventListener("fetch", event => {
 });
 
 self.addEventListener("push", event => {
-  const { botId, body, tag } = event.data.json();
-  event.waitUntil(self.registration.showNotification("Bindu", {
+  // The OS already shows the app name and icon, so the title names the bot that replied.
+  const { botId, title, body, tag } = event.data.json();
+  event.waitUntil(self.registration.showNotification(title || "Bindu", {
     body, tag, icon: "/bindu-192.png", data: { botId },
   }));
 });
