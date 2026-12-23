@@ -1455,3 +1455,44 @@ test("memory saved in one bot shows in Settings, can be edited, and can be turne
   await dialog.getByRole("switch", {name:"Memory"}).click();
   await expect(dialog.getByRole("switch", {name:"Memory"})).toHaveAttribute("aria-checked", "true");
 });
+
+test("Grok Bot replies import as bots with paused schedules and chosen memories", async ({page}) => {
+  await signIn(page);
+  const exported = (name: string, extra: object = {}) => "Here is my setup.\n```json\n" + JSON.stringify({format:"grok-bot-export", version:1, bots:[{name, instructions:"Help with " + name.toLowerCase() + ".", ...extra}]}) + "\n```";
+  const replies = exported("Grok planner", {user_facts:["Prefers aisle seats", "Has a dog named Bruno"],
+    routines:[{name:"Morning plan", instruction:"Send my plan for the day.", trigger:"schedule", schedule_cron:"0 8 * * *", timezone:"Asia/Kolkata"},
+      {name:"Inbox", instruction:"Triage email.", trigger:"email"}]}) + "\n\n" + exported("Grok coach");
+  await page.getByRole("navigation", { name: "Bots" }).getByRole("button", { name: "New bot", exact: true }).click();
+  await page.getByRole("button", {name:"Import your bots"}).click();
+  const dialog = page.getByRole("dialog", {name:"Import from Grok"});
+  await expect(dialog.getByRole("button", {name:"Copy message for Grok"})).toBeVisible();
+  await dialog.getByRole("textbox", {name:"Grok replies"}).fill("hello there");
+  await dialog.getByRole("button", {name:"Review"}).click();
+  await expect(dialog.getByRole("alert")).toContainText("doesn't look like a Grok Bot export");
+  await dialog.getByRole("textbox", {name:"Grok replies"}).fill(replies);
+  await dialog.getByRole("button", {name:"Review"}).click();
+  await expect(dialog.getByRole("checkbox", {name:/Grok planner/})).toBeChecked();
+  await expect(dialog.getByText("1 schedule, paused")).toBeVisible();
+  await expect(dialog.getByText("\"Inbox\" runs on email events, which Bindu can't do yet.")).toBeVisible();
+  await capture(dialog, "grok-import-review.png");
+  await dialog.getByRole("checkbox", {name:"Has a dog named Bruno"}).uncheck();
+  await dialog.getByRole("button", {name:"Import", exact:true}).click();
+  await expect(dialog.getByRole("status")).toContainText("Imported 2 bots, 1 paused schedule and 1 memory.");
+  await dialog.getByRole("button", {name:"Done"}).click();
+  const nav = page.getByRole("navigation", { name: "Bots" });
+  await expect(nav.getByRole("link", {name:/Grok planner/})).toBeVisible();
+  await expect(nav.getByRole("link", {name:/Grok coach/})).toBeVisible();
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Settings"}).click();
+  const settings = page.getByRole("dialog", {name:"Settings"});
+  await settings.getByRole("tab", {name:"Memory"}).click();
+  await expect(settings.getByRole("textbox", {name:"Saved memories"})).toHaveValue(/Prefers aisle seats \(from Grok\)/);
+  await expect(settings.getByRole("textbox", {name:"Saved memories"})).not.toHaveValue(/Bruno/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Import from Grok"}).click();
+  await dialog.getByRole("textbox", {name:"Grok replies"}).fill(replies);
+  await dialog.getByRole("button", {name:"Review"}).click();
+  await expect(dialog.getByRole("checkbox", {name:/Grok planner/})).not.toBeChecked();
+  await expect(dialog.getByText(/Already in Bindu/).first()).toBeVisible();
+});

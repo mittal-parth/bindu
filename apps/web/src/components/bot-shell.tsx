@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from "react";
 import Link, { type LinkProps } from "next/link";
 import { usePathname } from "next/navigation";
-import { Keyboard, Menu, Pencil, LogOut, Settings } from "lucide-react";
+import { Import, Keyboard, Menu, Pencil, LogOut, Settings } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot, BotListItem } from "@bindu/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
@@ -20,6 +20,7 @@ import { UpdateButton } from "./update-button";
 import { disablePush, prepareApp } from "./notifications";
 import { firstVisit, Welcome } from "./welcome";
 import { SettingsDialog } from "./settings-dialog";
+import { GrokImportDialog } from "./grok-import-dialog";
 import { Chat } from "./chat";
 import { ThemeToggle } from "./theme-toggle";
 import { Button } from "./ui/button";
@@ -47,6 +48,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   const [modal, setModal] = useState<"new" | Bot | null>(null);
   const [visit, setVisit] = useState(() => firstVisit(account.id));
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const apple = useApple();
   useEffect(() => {
@@ -210,6 +212,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}><Settings /> Settings<DropdownMenuShortcut>{formatCombo(comboFor("settings"), apple)}</DropdownMenuShortcut></DropdownMenuItem>
+        <DropdownMenuItem className="min-h-11" onSelect={() => setImportOpen(true)}><Import /> Import from Grok</DropdownMenuItem>
         <DropdownMenuItem className="min-h-11 max-md:hidden" onSelect={() => setShortcutsOpen(true)}><Keyboard /> Keyboard shortcuts<DropdownMenuShortcut>{formatCombo(comboFor("help"), apple)}</DropdownMenuShortcut></DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem className="min-h-11" onSelect={() => void disablePush(api).catch(() => {}).then(() => { queryClient.clear(); return signOut(); })}><LogOut /> Sign out</DropdownMenuItem>
@@ -343,12 +346,15 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     </section>
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
     {settingsOpen && <SettingsDialog api={api} onClose={() => setSettingsOpen(false)} />}
-    {modal && <BotForm key={modal === "new" ? modal : modal.id} existing={modal === "new" ? undefined : modal} botCount={bots?.length ?? 0} onSave={save} onClose={() => setModal(null)} />}
+    {modal && <BotForm key={modal === "new" ? modal : modal.id} existing={modal === "new" ? undefined : modal} botCount={bots?.length ?? 0} onSave={save} onClose={() => setModal(null)}
+      onImport={() => { setModal(null); setImportOpen(true); }} />}
+    {importOpen && <GrokImportDialog api={api} onClose={() => setImportOpen(false)}
+      onImported={() => void queryClient.invalidateQueries({queryKey:["bots"]})} />}
   </div>;
   return <QueryClientProvider client={queryClient}>{shell}</QueryClientProvider>;
 }
 
-function BotForm({ existing, botCount, onSave, onClose }: { existing?: Bot; botCount: number; onSave: (name: string, instructions: string, avatar: ChosenAvatar) => Promise<void>; onClose: () => void }) {
+function BotForm({ existing, botCount, onSave, onClose, onImport }: { existing?: Bot; botCount: number; onSave: (name: string, instructions: string, avatar: ChosenAvatar) => Promise<void>; onClose: () => void; onImport: () => void }) {
   const [name, setName] = useState(existing?.name ?? "");
   const [avatar, setAvatar] = useState(() => existing ? existing.avatar ?? defaultAvatar : suggestedAvatar(botCount));
   const [instructions, setInstructions] = useState(existing?.instructions ?? "");
@@ -370,6 +376,7 @@ function BotForm({ existing, botCount, onSave, onClose }: { existing?: Bot; botC
         <label htmlFor="bot-instructions" className="font-medium">Instructions <span className="text-muted-foreground font-normal">(optional)</span></label><Textarea id="bot-instructions" value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={20000} placeholder="How should your bot help?" />
         {error && <p role="alert" className="text-destructive">{error}</p>}
         <Button type="submit" className="mt-2 h-11 rounded-full" disabled={busy || !name.trim()}>{busy ? "Saving…" : existing ? "Save settings" : "Create bot"}</Button>
+        {!existing && <p className="text-center text-sm text-muted-foreground">Moving from Grok? <button type="button" className="underline underline-offset-4 hover:text-foreground" disabled={busy} onClick={onImport}>Import your bots</button></p>}
       </form>
     </DialogContent>
   </Dialog>;

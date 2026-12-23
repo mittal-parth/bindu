@@ -11,6 +11,7 @@ import * as pi from "./pi.js";
 import { registry } from "./actor.js";
 import { createHandler } from "./http.js";
 import type { Bot, Run, ReplyTarget, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
+import type { GrokImportPreview } from "@bindu/contracts/grok";
 
 // Never contact a push provider from the local actor suite.
 vi.mock("web-push", async importOriginal => ({
@@ -560,4 +561,33 @@ test("memory is shared by one user's bots, private from other users, and guarded
   expect(await say(travel, "/remember Anything")).toBe("Memory is turned off in Settings.");
   expect((await request("memory","PUT",{text:"x"}).then(r=>r.status))).toBe(400);
   await request("memory","PATCH",{enabled:true});
+});
+
+test("a Grok Bot export previews, imports bots with paused schedules and memory, and marks a repeat as duplicate", async () => {
+  const user = "fixture-bob";
+  const call = (path: string, method = "GET", body?: unknown) => request(path, method, body, user);
+  const json = (...bots: object[]) => "Here you go:\n```json\n" + JSON.stringify({format:"grok-bot-export", version:1, bots}) + "\n```";
+  const text = json(
+    {name:"Grok researcher", instructions:"Track prices.", user_facts:["Prefers metric units"],
+      routines:[{name:"Digest", instruction:"Send the digest.", trigger:"schedule", schedule_cron:"0 9 * * 1", timezone:"Asia/Kolkata"}]},
+    {name:"Grok writer", instructions:"Edit posts.", routines:[{name:"Mentions", instruction:"Reply.", trigger:"slack"}]},
+  );
+  expect((await call("import/grok/preview","POST",{text:"just chatting"})).status).toBe(422);
+  const preview = await parsed<GrokImportPreview>(await call("import/grok/preview","POST",{text}));
+  expect(preview.bots.map(bot => [bot.name, bot.schedules.length, bot.duplicate])).toEqual([["Grok researcher",1,false],["Grok writer",0,false]]);
+  expect(preview.bots[1].notes).toEqual(["\"Mentions\" runs on slack events, which Bindu can't do yet."]);
+  expect(preview.memory).toEqual(["Prefers metric units"]);
+  const badCron = {bots:[{...preview.bots[0], notes:undefined, duplicate:undefined, schedules:[{...preview.bots[0].schedules[0], cron:"soon"}]}], memory:[]};
+  expect((await call("import/grok","POST",badCron)).status).toBe(400);
+  const selection = {bots:preview.bots.map(({name, instructions, schedules}) => ({name, instructions, schedules})), memory:preview.memory};
+  expect(await parsed(await call("import/grok","POST",selection))).toEqual({bots:2, schedules:1, memory:1, notes:[]});
+  const bots = await parsed<Bot[]>(await call("bots"));
+  const researcher = bots.find(bot => bot.name === "Grok researcher")!;
+  expect(researcher.instructions).toBe("Track prices.");
+  expect(await parsed<Schedule[]>(await call(`bots/${researcher.id}/schedules`))).toEqual([expect.objectContaining({prompt:"Send the digest.", cron:"0 9 * * 1", timezone:"Asia/Kolkata", enabled:false})]);
+  expect((await parsed<{text:string}>(await call("memory"))).text).toContain("- Prefers metric units (from Grok)");
+  const again = await parsed<GrokImportPreview>(await call("import/grok/preview","POST",{text}));
+  expect(again.bots.map(bot => bot.duplicate)).toEqual([true, true]);
+  expect(again.memory).toEqual([]);
+  expect((await parsed<Bot[]>(await request("bots"))).some(bot => bot.name === "Grok researcher")).toBe(false);
 });

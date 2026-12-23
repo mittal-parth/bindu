@@ -13,6 +13,7 @@ import { limitMessage, planUsage } from "./usage.js";
 import { terminal } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 import { memoryLimits } from "./memory.js";
+import { grokLimits } from "./grok-import.js";
 
 const avatarInput = z.object({ shape: z.string(), color: z.string(), material: z.string().optional() }).strict().transform((input, ctx) => {
   const avatar = parseAvatar(input.shape, input.color, input.material);
@@ -24,6 +25,13 @@ const avatarInput = z.object({ shape: z.string(), color: z.string(), material: z
 });
 const botFields = z.object({ avatar: avatarInput.optional(), name: z.string().trim().min(1).max(120), instructions: z.string().max(20_000) }).strict();
 const botInput = botFields.extend({instructions:botFields.shape.instructions.default("")});
+/** An approved import is re-validated: it reaches the same limits as bots and schedules created by hand. */
+const grokSelection = z.object({
+  bots: z.array(botFields.pick({name:true, instructions:true}).extend({
+    schedules: z.array(scheduleInput.omit({enabled:true}).extend({name: z.string().max(200)})).max(grokLimits.schedules),
+  }).strict()).max(50),
+  memory: z.array(z.string().max(memoryLimits.line)).max(100),
+}).strict();
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
 const notFound = () => json({ error: "Not found" }, 404);
 const body = async <T>(request: Request, schema: z.ZodType<T>) => schema.parse(await request.json());
@@ -132,6 +140,15 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
         return notFound();
       }
       if (resource === "usage" && path.length === 1 && method === "GET") return json(planUsage(await owner.usage()));
+      if (resource === "import" && botId === "grok" && method === "POST") {
+        if (path.length === 3 && sub === "preview") {
+          const input = await body(request, z.object({ text: z.string().min(1).max(grokLimits.text), timezone: z.string().max(100).optional() }).strict());
+          const preview = await owner.grokPreview(input.text, input.timezone);
+          return json(preview, "error" in preview ? 422 : 200);
+        }
+        if (path.length === 2) return json(await owner.importGrok(await body(request, grokSelection)));
+        return notFound();
+      }
       if (resource === "memory" && path.length === 1) {
         if (method === "GET") return json(await owner.memory());
         if (method === "PUT") {

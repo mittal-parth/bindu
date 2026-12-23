@@ -7,7 +7,9 @@ import { actor, setup } from "rivetkit";
 import { db, type RawAccess } from "rivetkit/db";
 import { connectionQuestion } from "./app-tools.js";
 import type { ManagedApp, QuestionAnswer, Bot, BotListItem, BrowserSession, Artifact, ChatCursor, ReplyTarget } from "../../../packages/contracts/src/index.js";
-import { defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
+import { avatarColors, defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
+import type { GrokImportPreview, GrokImportResult, GrokImportSelection } from "@bindu/contracts/grok";
+import { GrokImportError, grokPreview } from "./grok-import.js";
 import { answerQuestion, pendingQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, botPreviews, newOwnerState, readHistory, readEvents, resolveReply, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
@@ -187,6 +189,36 @@ export const owner = actor({
       c.state.botEngines[bot.id] = configuredEngine();
       track("bot_created");
       return bot;
+    },
+    /** Parse pasted Grok Bot replies. Problems come back as a message for the user, not a thrown error. */
+    grokPreview: async (c, text: string, timezone?: string): Promise<GrokImportPreview | {error: string}> => {
+      try { return grokPreview(text, {bots: c.state.bots, memory: (await readMemory(c.kv)).text}, timezone); }
+      catch (error) { if (error instanceof GrokImportError) return {error: error.message}; throw error; }
+    },
+    /** Apply a preview the user approved. Schedules arrive paused so nothing runs until the user resumes it. */
+    importGrok: async (c, selection: GrokImportSelection): Promise<GrokImportResult> => {
+      const notes: string[] = [];
+      let schedules = 0;
+      for (const input of selection.bots) {
+        // Vary colors so several imported bots are easy to tell apart in the sidebar.
+        const color = avatarColors[c.state.bots.length % avatarColors.length].value;
+        const bot: Bot = { id: randomUUID(), name: input.name, instructions: input.instructions, avatar: { ...defaultAvatar, color }, createdAt: new Date().toISOString() };
+        c.state.bots.push(bot);
+        c.state.botEngines[bot.id] = configuredEngine();
+        track("bot_created");
+        for (const schedule of input.schedules) {
+          await createSchedule(c, bot.id, {prompt: schedule.prompt, cron: schedule.cron, timezone: schedule.timezone, enabled: false});
+          schedules++;
+        }
+      }
+      let memory = 0;
+      for (const line of selection.memory) {
+        const result = await updateMemory(c.kv, [{action: "add", text: line}], "from Grok");
+        if (result.ok) memory += result.changes.length;
+        else if (!notes.includes(result.error)) notes.push(result.error);
+      }
+      await c.saveState({immediate: true});
+      return {bots: selection.bots.length, schedules, memory, notes};
     },
     updateBot: (c, id: string, input: Partial<Pick<Bot, "name" | "instructions" | "avatar">>) => {
       const bot = c.state.bots.find((item) => item.id === id);
