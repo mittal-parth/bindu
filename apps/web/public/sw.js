@@ -13,9 +13,11 @@ self.addEventListener("fetch", event => {
 
 self.addEventListener("push", event => {
   // The OS already shows the app name and icon, so the title names the bot that replied.
+  // Android and Apple reserve the large image for content, not branding. The badge is
+  // Android's one-colour status bar icon.
   const { botId, title, body, tag } = event.data.json();
   event.waitUntil(self.registration.showNotification(title || "Bindu", {
-    body, tag, icon: "/bindu-192.png", data: { botId },
+    body, tag, badge: "/bindu-badge.png", data: { botId },
   }));
 });
 

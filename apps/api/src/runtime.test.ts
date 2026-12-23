@@ -441,7 +441,8 @@ test("Rivet retries a background push without a client or another bot turn", asy
     const run = await parsed<Run>(await request(path,"POST",{prompt:"private message"}));
     await expect.poll(() => send.mock.calls.length, {timeout:22_000}).toBe(2);
     expect(send.mock.calls[0][1]).toEqual(send.mock.calls[1][1]);
-    expect(send.mock.calls[0][1]).not.toContain("private message");
+    // The payload is encrypted for the device. It names the bot and carries the reply itself.
+    expect(JSON.parse(send.mock.calls[0][1] as string)).toMatchObject({ title:"Notify", body:expect.stringContaining("private message") });
     expect(await parsed(await request(path))).toEqual([{...run, status:"completed"}]);
   } finally {
     await request("push","DELETE",{endpoint});
