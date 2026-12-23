@@ -5,6 +5,7 @@ Bindu is an open source Grok Bot / Muse alternative built on [Rivet](https://riv
 ## Features
 
 - Create bots with their own instructions, chat history, and schedules.
+- Share one memory across all your bots. Ask a bot to remember or forget something, and Bindu also notes lasting facts after a chat goes quiet. Review, edit, clear or turn it off in Profile → Settings → Memory.
 - Attach, paste or drop up to 10 JPEG, PNG or WebP images per message (5 MB each). Chat keeps private, resized copies for follow-ups.
 - Read streaming replies with Markdown, including links, lists, tables, and code.
 - Search the public web and get links to sources when Tavily is configured.
@@ -37,6 +38,7 @@ pnpm dev:fixture
 - The composer mic records up to 30 seconds. Stop inserts editable text. Cancel before stopping to discard audio locally. In live mode the API forwards the clip to [Sarvam Dictate](https://docs.sarvam.ai/api-reference/dictate/clip) with the existing server key. Bindu does not persist audio or start a chat turn. Fixture mode returns a fixed transcript.
 - Finished dictation counts toward the active bot’s weekly usage even if the draft is never sent. Convert provider-reported seconds to input equivalents using [Sarvam pay-as-you-go rates](https://docs.sarvam.ai/api/getting-started/pricing) of ₹0.50/minute and ₹13.50/million GLM 5.3 Flash input tokens, rounded up once per clip. Failed and degraded clips are free. Review these rates when pricing changes.
 - To check usage against Sarvam, export `SARVAM_API_KEY` and run `BINDU_USAGE_SMOKE=1 pnpm --filter @bindu/api exec vitest run src/runtime.test.ts -t "live usage"`. This uses temporary fixture accounts and makes a paid model call. It injects a failed receipt and recovery read to verify that the reply arrives and accounting recovers without a second model call.
+- To score shared memory against Sarvam, export `SARVAM_API_KEY` and run `BINDU_MEMORY_EVAL=1 pnpm --filter @bindu/api exec tsx scripts/memory-eval.ts`. It runs 27 cases (explicit saves, requests that must not be saved, recall in another bot, and background capture) on temporary fixture accounts, about 30 model calls per run. Add a category such as `capture`, or `--trials=3` to measure consistency. Replies and memory snapshots go to a temporary directory for review.
 - Enable [browser tasks](packages/providers/README.md#browser-tasks-from-chat) with AgentCore and Sarvam. Try “Open https://books.toscrape.com/ and tell me the first book and price.” Select **Watch browser** in chat to inspect the page. For login, use **Take control** and **Hand back**. Sessions are recorded.
 - Export the server-side `TAVILY_API_KEY` to enable [public web search](docs/web-search-options.md) for Sarvam bots.
 

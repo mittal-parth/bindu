@@ -67,6 +67,9 @@ export function messageParts(events: RunEvent[]) {
   return parts;
 }
 
+/** One user's memory, shared by all of their bots. `version` guards editor saves against newer bot saves. */
+export type MemorySnapshot = { text: string; version: number; updatedAt: string | null; enabled: boolean };
+
 /** Rounded shares of the weekly allowance. Exact metering stays on the server. */
 export type PlanPercent = number | "<0.1";
 export type PlanUsage = { percent: null } | {

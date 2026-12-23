@@ -1,8 +1,9 @@
 "use client";
-/** Profile settings for account usage and device notifications. */
+/** Profile settings for account usage, shared memory and device notifications. */
 import { Tabs } from "radix-ui";
 import { PenUnderline } from "./bindu-art";
 import { NotificationsPanel } from "./notifications";
+import { MemoryPanel } from "./memory-panel";
 import { useEffect, useState } from "react";
 import type { PlanPercent, PlanUsage } from "@bindu/contracts";
 import type { ApiClient } from "@/lib/api";
@@ -21,20 +22,27 @@ function recoveryTime(at: number, now: number) {
 
 export function SettingsDialog({api, onClose}: {api: ApiClient; onClose(): void}) {
   const [busy, setBusy] = useState(false);
-  const tab = "flex h-10 items-center justify-center gap-1.5 rounded-full text-sm font-medium text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:[&_svg]:fill-(--sun)";
+  // Three tabs share a phone-width row, so icons drop out on narrow screens.
+  const tab = "flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-medium max-[420px]:[&_svg]:hidden text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:[&_svg]:fill-(--sun)";
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-md sm:p-6">
       <DialogHeader className="text-left">
         <DialogTitle className="mb-1 text-lg"><PenUnderline>Settings</PenUnderline></DialogTitle>
-        <DialogDescription className="sr-only">Review weekly usage and manage notifications on this device.</DialogDescription>
+        <DialogDescription className="sr-only">Review weekly usage, manage what your bots remember, and manage notifications on this device.</DialogDescription>
       </DialogHeader>
       <Tabs.Root defaultValue="usage" className="min-w-0 space-y-4">
-        <Tabs.List aria-label="Settings" className="grid grid-cols-2 rounded-full bg-muted p-1">
+        <Tabs.List aria-label="Settings" className="grid grid-cols-3 rounded-full bg-muted p-1">
           <Tabs.Trigger value="usage" className={tab} disabled={busy}>
             <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
               <path d="M2 20l.4-8 4-.4.2 8.2zM10 20 9.5 4l4.8-.4.2 16.1zM18 20l-.3-11 4.2.3.1 10.5z"/>
             </svg>
             Usage
+          </Tabs.Trigger>
+          <Tabs.Trigger value="memory" className={tab} disabled={busy}>
+            <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h3"/>
+            </svg>
+            Memory
           </Tabs.Trigger>
           <Tabs.Trigger value="notifications" className={tab}>
             <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -44,6 +52,7 @@ export function SettingsDialog({api, onClose}: {api: ApiClient; onClose(): void}
           </Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content value="usage"><UsagePanel api={api} /></Tabs.Content>
+        <Tabs.Content value="memory"><MemoryPanel api={api} busy={busy} setBusy={setBusy} /></Tabs.Content>
         <Tabs.Content value="notifications"><NotificationsPanel api={api} busy={busy} setBusy={setBusy} /></Tabs.Content>
       </Tabs.Root>
     </DialogContent>

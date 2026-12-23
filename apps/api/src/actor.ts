@@ -14,8 +14,12 @@ import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcil
 import type { z } from "zod";
 import { hasAllowance, usageMeter, usageSnapshot, limitMessage, settleUsage, type UsageBuffer } from "./usage.js";
 import { runPiTurn, recoverUsage } from "./pi.js";
+import { readMemory, replaceMemory, setMemoryEnabled, updateMemory, type MemoryAction } from "./memory.js";
+import { captureMemory, captureStart, captureTiming, uncaptured } from "./memory-capture.js";
+import { completeFlash, type receiptFor } from "./sarvam.js";
 import { configuredBrowser, configuredConnections } from "@bindu/providers";
 
+type Receipt = ReturnType<typeof receiptFor>;
 const configuredEngine = () => process.env.BINDU_MODEL_PROVIDER === "sarvam" ? "sarvam" : "fixture";
 type ScheduleInput = z.infer<typeof scheduleInput>;
 
@@ -47,6 +51,17 @@ function finishUsage(c: {
   }, runId, attempt, reconcile);
 }
 
+/** Bot-facing memory edits return plain text for the model or fixture chat. */
+function memoryHooks(kv: Parameters<typeof readMemory>[0]) {
+  return {
+    read: () => readMemory(kv),
+    update: async (actions: MemoryAction[]) => {
+      const result = await updateMemory(kv, actions);
+      return result.ok ? result.changes.join("\n") || "Already saved." : result.error;
+    },
+  };
+}
+
 export const owner = actor({
   state: newOwnerState(),
   db: db(),
@@ -66,6 +81,7 @@ export const owner = actor({
     c.state.usagePending ??= {};
     c.state.botEngines ??= {};
     c.state.baseByRun ??= {};
+    c.state.memoryCaptured ??= captureStart(c.state);
     for (const bot of c.state.bots) {
       bot.avatar ??= { ...defaultAvatar };
       bot.avatar.material ??= "flat";
@@ -127,6 +143,37 @@ export const owner = actor({
       await finishUsage(c, id, 0, false);
     },
     retryUsage: (c, id: string, attempt: number) => finishUsage(c, id, attempt, true),
+    memory: (c) => readMemory(c.kv),
+    /** Background pass for one bot. A later turn's alarm supersedes this one unless the sitting is long. */
+    captureMemory: async (c, botId: string, runId: string) => {
+      if (c.vars.activeBots[botId] || configuredEngine() !== "sarvam" || c.state.botEngines[botId] !== "sarvam") return;
+      if (c.state.runs.some(run => run.botId === botId && !terminal(run.status))) return;
+      const {runs, turns} = uncaptured(c.state, botId);
+      if (!turns.length || (runs.at(-1)!.id !== runId && turns.length < captureTiming.maxTurns)) return;
+      if (!hasAllowance(c.state, c.vars.usageBuffer)) return;
+      const id = randomUUID();
+      const charge = async (receipt?: Receipt) => {
+        if (!receipt) return;
+        // A standalone call settles like dictation: one receipt, retried until the ledger saves.
+        c.state.usagePending[id] = {attempt:0, dictation:{...receipt, id, botId}};
+        await finishUsage(c, id, 0, false);
+      };
+      try {
+        const changes = await captureMemory(c.kv, turns, async (system, input) => {
+          const {text, receipt} = await completeFlash(system, input);
+          await charge(receipt);
+          return text;
+        });
+        (c.state.memoryCaptured ??= {})[botId] = runs.at(-1)!.id;
+        await c.saveState({immediate:true});
+        if (changes.length) c.log.info({msg:"Memory captured", botId, count:changes.length});
+      } catch (error) {
+        await charge((error as {receipt?: Receipt}).receipt);
+        c.log.warn({msg:"MemoryCaptureFailed", botId});
+      }
+    },
+    saveMemory: (c, text: string, version: number) => replaceMemory(c.kv, text, version),
+    setMemoryEnabled: (c, enabled: boolean) => setMemoryEnabled(c.kv, enabled),
     bots: (c): BotListItem[] => {
       // Reuse excerpts between polls, but always return the current names and avatars.
       if (c.vars.previews.cursor !== c.state.nextEventId) {
@@ -335,7 +382,9 @@ export const owner = actor({
             return;
           }
           const service = configuredBrowser();
+          const memory = (await readMemory(c.kv)).enabled ? memoryHooks(c.kv) : undefined;
           const outcome = await runPiTurn({
+            memory,
             browser: service && browserHooks(service,ownerId,c.state,run,()=>c.saveState({immediate:true})),
             meter, answers, ownerId, db:c.db, bot:{...bot}, run:{...run},
             base:c.state.baseByRun[run.id],
@@ -384,6 +433,11 @@ export const owner = actor({
           }
           if(outcome!=="completed")emit(c.state, run.id, {type:"error",message:meter.blocked ? limitMessage : outcome==="interrupted"?"Run interrupted during durable provider recovery":"Model turn did not complete"});
           setStatus(c.state,run,outcome);
+          if (outcome === "completed" && memory) {
+            // Wait for the chat to go idle, or run soon when a long sitting has no gap.
+            const waiting = uncaptured(c.state, run.botId).turns.length >= captureTiming.maxTurns ? 1000 : captureTiming.idleMs;
+            await c.schedule.after(waiting, "captureMemory", run.botId, run.id);
+          }
         } else if (run.prompt === "/connect demo" && process.env.BINDU_TOOL_PROVIDER === "fixture") {
           const answer = answers.get("demo");
           if (answer) {
@@ -407,6 +461,12 @@ export const owner = actor({
             } });
             setStatus(c.state, run, "waiting");
           }
+        } else if (/^\/(remember|forget) /i.test(run.prompt)) {
+          // Fixture stand-ins for the live memory_update tool, so demos and e2e tests need no model.
+          const remember = /^\/remember /i.test(run.prompt);
+          const text = run.prompt.replace(/^\/\w+ /, "");
+          emit(c.state, run.id, {type:"text", text:await memoryHooks(c.kv).update([remember ? {action:"add", text} : {action:"remove", old_text:text}])});
+          setStatus(c.state, run, "completed");
         } else if (run.prompt.toLowerCase().startsWith("/approve ")) {
           const approval = { id: randomUUID(), runId: run.id, summary: run.prompt.slice(9), status: "pending" as const };
           c.state.approvals.push(approval);
