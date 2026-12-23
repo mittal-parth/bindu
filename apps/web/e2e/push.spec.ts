@@ -35,14 +35,14 @@ test("install manifest, offline fallback and push display in Chromium", async ({
   // Headless Chromium has no OS notification center. Capture its display boundary.
   await worker.evaluate(() => {
     self.registration.showNotification = async (title, options) => {
-      self.displayed = [title,options.body,options.data.botId];
+      self.displayed = [title,options.body,options.data.botId,options.badge,options.icon];
     };
   });
   await session.send("ServiceWorker.deliverPushMessage", {
     origin: new URL(page.url()).origin, registrationId,
-    data: JSON.stringify({botId, body:"Your reply is ready.", tag:"test"}),
+    data: JSON.stringify({botId, title:"Chef", body:"Dal tadka tonight: soak the lentils first.", tag:"test"}),
   });
-  await expect.poll(() => worker.evaluate(() => self.displayed)).toEqual(["Bindu","Your reply is ready.",botId]);
+  await expect.poll(() => worker.evaluate(() => self.displayed)).toEqual(["Chef","Dal tadka tonight: soak the lentils first.",botId,"/bindu-badge.png","/bindu-192.png"]);
   const destination = await worker.evaluate(async botId => {
     let target = "";
     let done: Promise<unknown> | undefined;

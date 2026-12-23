@@ -12,9 +12,12 @@ self.addEventListener("fetch", event => {
 });
 
 self.addEventListener("push", event => {
-  const { botId, body, tag } = event.data.json();
-  event.waitUntil(self.registration.showNotification("Bindu", {
-    body, tag, icon: "/bindu-192.png", data: { botId },
+  // The title names the bot that replied, since the OS already shows the app name.
+  // Desktop browsers otherwise show only their own icon, so keep the full-colour logo.
+  // The badge is Android's one-colour status bar icon. iOS ignores both and uses the Home Screen icon.
+  const { botId, title, body, tag } = event.data.json();
+  event.waitUntil(self.registration.showNotification(title || "Bindu", {
+    body, tag, icon: "/bindu-192.png", badge: "/bindu-badge.png", data: { botId },
   }));
 });
 

@@ -2,7 +2,7 @@
 import { createECDH, ECDH, randomUUID } from "node:crypto";
 import { sendNotification } from "web-push";
 import { z } from "zod";
-import type { Run } from "@bindu/contracts";
+import { messageParts, type Run } from "@bindu/contracts";
 import type { OwnerState } from "./state.js";
 
 /** Only the public half of this stable application key leaves the API. */
@@ -48,6 +48,8 @@ type Delivery = {
   event: number;
   botId: string;
   runId: string;
+  /** Older queued deliveries have no title and show the app name. */
+  title?: string;
   body: string;
   due: number;
   expires: number;
@@ -75,34 +77,87 @@ export function subscribe(push: PushState, subscription: Subscription) {
   return true;
 }
 
+// Web Push caps the encrypted record near 4 KB. Leave room for the envelope, padding and IDs.
+const payloadBytes = 3_000;
+const jsonBytes = (text: string) => Buffer.byteLength(JSON.stringify(text)) - 2;
+
+/** Cut by encoded size so emoji and escaped quotes cannot push the payload over the provider limit. */
+export function clip(text: string, bytes: number) {
+  if (jsonBytes(text) <= bytes) return text;
+  let used = jsonBytes("…");
+  let out = "";
+  for (const char of text) {
+    used += jsonBytes(char);
+    if (used > bytes) break;
+    out += char;
+  }
+  return out.trimEnd() + "…";
+}
+
+/** Notification centers show plain text with line breaks. Drop Markdown markers and blank lines. */
+export function plainText(markdown: string) {
+  return markdown
+    .replace(/```[^\n]*\n?/g, "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}|>)\s*/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n\s*/g, "\n")
+    .trim();
+}
+
+/** Lead with the bot's name and say what it actually said, like any chat app. */
+export function notificationContent(state: OwnerState, run: Run) {
+  const name = clip(state.bots.find(bot => bot.id === run.botId)?.name || "Bindu", 120);
+  let title = name;
+  const events = state.events.filter(event => event.runId === run.id);
+  const prompt = plainText(run.prompt).replace(/\n/g, " ");
+  let body: string;
+  switch (run.status) {
+    case "waiting": {
+      const approval = state.approvals.filter(item => item.runId === run.id && item.status === "pending").at(-1);
+      const question = events.flatMap(event => event.type === "question" ? [event.question.question] : []).at(-1);
+      // Android shows one body line by default, so the title says why and the body says what.
+      if (approval) {
+        title = `${name} needs approval`;
+        body = plainText(approval.summary) || "Review the request in Bindu.";
+      } else body = plainText(question ?? "") || "Has a question for you.";
+      break;
+    }
+    case "completed": {
+      const last = messageParts(events).flatMap(part => "text" in part ? [part.text] : []).at(-1);
+      body = plainText(last ?? "");
+      if (!body) body = state.receipts.some(receipt => receipt.runId === run.id)
+        ? "Your scheduled result is ready." : "Your reply is ready.";
+      break;
+    }
+    case "failed":
+    case "interrupted":
+      body = prompt ? `Couldn’t finish “${clip(prompt, 200)}”. Open Bindu for details.`
+        : "Couldn’t finish this task. Open Bindu for details.";
+      break;
+    default: return null;
+  }
+  return { title, body: clip(body, payloadBytes - jsonBytes(title)) };
+}
+
 /** Persist the alert with the status event. A later transition supersedes any unanswered request. */
 export function queuePush(state: OwnerState, run: Run) {
   const push = state.push;
   const devices = Object.keys(push.devices);
   if (!devices.length) return;
   push.pending = push.pending.filter(job => job.runId !== run.id);
+  const content = notificationContent(state, run);
+  if (!content) return;
   const scheduled = state.receipts.some(receipt => receipt.runId === run.id);
-  let body: string;
-  switch (run.status) {
-    case "waiting":
-      body = state.approvals.some(item => item.runId === run.id && item.status === "pending")
-        ? "A bot needs your approval." : "A bot has a question for you.";
-      break;
-    case "completed":
-      body = scheduled ? "Your scheduled result is ready." : "Your reply is ready.";
-      break;
-    case "failed":
-    case "interrupted":
-      body = "A task couldn’t finish. Open Bindu for details.";
-      break;
-    default: return;
-  }
   const now = Date.now();
   const expires = now + (scheduled && run.status === "completed" ? 6 : 24) * 3_600_000;
   for (const device of devices) {
     // Give an open conversation one run-index poll to acknowledge this event.
     push.pending.push({ device, event: state.nextEventId - 1, botId: run.botId, runId: run.id,
-      body, due: now + 3500, expires, attempt: 0 });
+      ...content, due: now + 3500, expires, attempt: 0 });
   }
 }
 
@@ -149,7 +204,7 @@ async function deliver(c: PushRuntime, job: Delivery, send: typeof sendNotificat
   if (!subscription || !vapid || ttl <= 0 || c.vars.viewed[job.botId] >= job.event) return remove();
   try {
     const topic = job.runId.replaceAll("-", "");
-    await send(subscription, JSON.stringify({ botId: job.botId, body: job.body, tag: topic }),
+    await send(subscription, JSON.stringify({ botId: job.botId, title: job.title, body: job.body, tag: topic }),
       { vapidDetails: vapid, TTL: ttl, topic, timeout: 10_000 });
     remove();
   } catch (cause) {
