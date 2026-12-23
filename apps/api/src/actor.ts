@@ -15,7 +15,7 @@ import type { z } from "zod";
 import { hasAllowance, usageMeter, usageSnapshot, limitMessage, settleUsage, type UsageBuffer } from "./usage.js";
 import { runPiTurn, recoverUsage } from "./pi.js";
 import { readMemory, replaceMemory, setMemoryEnabled, updateMemory, type MemoryAction } from "./memory.js";
-import { captureMemory, captureTiming, type CaptureTurn } from "./memory-capture.js";
+import { captureMemory, captureStart, captureTiming, uncaptured } from "./memory-capture.js";
 import { completeFlash, type receiptFor } from "./sarvam.js";
 import { configuredBrowser, configuredConnections } from "@bindu/providers";
 
@@ -62,19 +62,6 @@ function memoryHooks(kv: Parameters<typeof readMemory>[0]) {
   };
 }
 
-/** Completed turns of one bot that background capture has not read yet, oldest first. */
-function uncaptured(state: ReturnType<typeof newOwnerState>, botId: string) {
-  const runs = state.runs.filter(run => run.botId === botId);
-  const since = state.memoryCaptured?.[botId];
-  const pending = runs.slice(since ? runs.findIndex(run => run.id === since) + 1 : 0).filter(run => run.status === "completed");
-  const replies = new Map<string, string>(pending.map(run => [run.id, ""]));
-  for (const event of state.events) {
-    if (event.type === "text" && replies.has(event.runId)) replies.set(event.runId, replies.get(event.runId) + event.text);
-  }
-  const turns: CaptureTurn[] = pending.map(run => ({user: run.prompt, reply: replies.get(run.id)!}));
-  return {runs: pending, turns};
-}
-
 export const owner = actor({
   state: newOwnerState(),
   db: db(),
@@ -94,6 +81,7 @@ export const owner = actor({
     c.state.usagePending ??= {};
     c.state.botEngines ??= {};
     c.state.baseByRun ??= {};
+    c.state.memoryCaptured ??= captureStart(c.state);
     for (const bot of c.state.bots) {
       bot.avatar ??= { ...defaultAvatar };
       bot.avatar.material ??= "flat";

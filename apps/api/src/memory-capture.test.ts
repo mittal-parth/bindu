@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { captureMemory, parseActions, worthCapturing } from "./memory-capture.js";
+import { captureMemory, captureStart, captureTiming, parseActions, uncaptured, worthCapturing } from "./memory-capture.js";
+import { emit, enqueue, newOwnerState, setStatus } from "./state.js";
 import { readMemory, updateMemory } from "./memory.js";
 
 const fakeKv = () => {
@@ -40,4 +41,25 @@ test("a pass tags new lines, replaces contradicted ones, and keeps going past a 
   expect(input).toContain("User: We moved to Bengaluru");
   expect(changes).toEqual(["Updated: Lives in Bengaluru", "Saved: Vegetarian"]);
   expect((await readMemory(kv)).text).toBe("- Lives in Bengaluru (auto, 2026-12-22)\n- Vegetarian (auto, 2026-12-22)");
+});
+
+test("existing chats are never captured, and each pass reads at most the latest turns", () => {
+  const state = newOwnerState();
+  state.bots.push({ id: "old", name: "Old", instructions: "", avatar: {} as never, createdAt: "" }, { id: "empty", name: "Empty", instructions: "", avatar: {} as never, createdAt: "" });
+  const say = (prompt: string) => {
+    const run = enqueue(state, "old", prompt);
+    emit(state, run.id, { type: "text", text: "Reply to " + prompt });
+    setStatus(state, run, "completed");
+    return run;
+  };
+  const before = say("I live in Pune");
+  state.memoryCaptured = captureStart(state);
+  expect(state.memoryCaptured).toEqual({ old: before.id });
+  expect(uncaptured(state, "old").turns).toEqual([]);
+  const after = say("We moved to Delhi");
+  expect(uncaptured(state, "old")).toEqual({ runs: [after], turns: [{ user: "We moved to Delhi", reply: "Reply to We moved to Delhi" }] });
+  for (let i = 0; i < captureTiming.maxTurns + 5; i++) say("Turn " + i);
+  const capped = uncaptured(state, "old").turns;
+  expect(capped).toHaveLength(captureTiming.maxTurns);
+  expect(capped.at(-1)!.user).toBe("Turn " + (captureTiming.maxTurns + 4));
 });

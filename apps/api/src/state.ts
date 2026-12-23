@@ -34,7 +34,7 @@ export type OwnerState = {
 
 export const newOwnerState = (): OwnerState => ({
   push: newPushState(),
-  usage: [], usagePending: {}, bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1, botEngines: {}, baseByRun: {},
+  usage: [], usagePending: {}, bots: [], runs: [], events: [], approvals: [], schedules: [], receipts: [], nextEventId: 1, botEngines: {}, baseByRun: {}, memoryCaptured: {},
 });
 
 export const terminal = (status: RunStatus) =>

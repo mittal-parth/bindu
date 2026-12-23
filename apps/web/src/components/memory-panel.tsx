@@ -65,7 +65,6 @@ export function MemoryPanel({api, busy, setBusy}: {api: ApiClient; busy: boolean
       <Textarea id="memory-text" value={draft} disabled={busy || !memory.enabled} rows={8}
         placeholder={memory.enabled ? "Nothing saved yet. Try telling a bot “Remember that I’m vegetarian.”" : "Memory is off."}
         className="max-h-72 font-mono text-xs" onChange={event => { setDraft(event.target.value); setSaved(false); }} />
-      <p className="text-xs text-muted-foreground">One fact per line. Lines marked auto were noted automatically.</p>
       {error && <div role="alert" className="flex items-center justify-between gap-2 text-destructive">
         <span>{error}</span>
         <Button size="sm" variant="ghost" onClick={() => setReloads(count => count + 1)}>Reload</Button>

@@ -2,12 +2,37 @@
  * from what the user said. Tool output, web pages and app data are never part of its input.
  */
 import type { MemoryAction, MemoryKv } from "./memory.js";
+import type { OwnerState } from "./state.js";
 import { readMemory, updateMemory } from "./memory.js";
 
 /** Idle time after a completed turn, and the turn count that forces a pass in a long sitting. */
 export const captureTiming = { idleMs: 10 * 60_000, maxTurns: 20 };
 
 export type CaptureTurn = { user: string; reply: string };
+
+/** Capture starts at launch: for an account created before memory existed, mark each bot's history as read,
+ * so chats from before memory existed are never sent for capture.
+ */
+export function captureStart(state: OwnerState): Record<string, string> {
+  return Object.fromEntries(state.bots.flatMap(bot => {
+    const last = state.runs.filter(run => run.botId === bot.id).at(-1);
+    return last ? [[bot.id, last.id]] : [];
+  }));
+}
+
+/** Completed turns of one bot that capture has not read yet, oldest first, capped at the latest maxTurns. */
+export function uncaptured(state: OwnerState, botId: string) {
+  const runs = state.runs.filter(run => run.botId === botId);
+  const since = state.memoryCaptured?.[botId];
+  const pending = runs.slice(since ? runs.findIndex(run => run.id === since) + 1 : 0)
+    .filter(run => run.status === "completed").slice(-captureTiming.maxTurns);
+  const replies = new Map<string, string>(pending.map(run => [run.id, ""]));
+  for (const event of state.events) {
+    if (event.type === "text" && replies.has(event.runId)) replies.set(event.runId, replies.get(event.runId) + event.text);
+  }
+  const turns: CaptureTurn[] = pending.map(run => ({user: run.prompt, reply: replies.get(run.id)!}));
+  return {runs: pending, turns};
+}
 
 const trivial = /^(hi|hey|hello|thanks|thank you|thx|ok|okay|cool|great|nice|yes|no|sure|bye|good (morning|night))[\s!.?]*$/i;
 
