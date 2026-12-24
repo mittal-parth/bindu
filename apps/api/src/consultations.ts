@@ -4,8 +4,8 @@ import { arr, int, obj, str } from "@earendil-works/pi-schema";
 import type { Bot, BotConsultation } from "@bindu/contracts";
 
 export const maxConsultationsPerTurn = 12;
-export const consultationInstructions = "Check the consultation roster before choosing tools. When the user names an available specialist or a listed specialty directly matches a substantive part of the request, use ask_bots first for that part. This includes research the specialist can do using public search. Give each specialist a self-contained brief and put independent assignments in one call. Handle the parts without a matching specialist yourself. If multiple eligible bots have the same requested name, clarify which one the user means.";
-export function consultationConcurrency(value = process.env.BINDU_BOT_CONCURRENCY ?? "3") {
+export const consultationInstructions = "Check the consultation roster before choosing tools. When the user names an available bot or a bot's name or specialty clearly describes a role matching a substantive part of the request, use ask_bots first for that part. This includes research the specialist can do using public search. Give each specialist a self-contained brief and put independent assignments in one call. Handle the parts without a matching specialist yourself. If multiple eligible bots have the same requested name, clarify which one the user means.";
+export function consultationConcurrency(value = process.env.BINDU_BOT_CONCURRENCY ?? "5") {
   const limit = Number(value);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxConsultationsPerTurn) throw new Error("Invalid BINDU_BOT_CONCURRENCY");
   return limit;

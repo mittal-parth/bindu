@@ -97,6 +97,23 @@ test("specialist attribution appears immediately above the reply", async ({page}
   await capture(page.getByRole("log"), "bot-consultation.png");
 });
 
+test("bot consultation is enabled by default and can be turned off without a specialty", async ({page}) => {
+  await signIn(page);
+  await createBot(page, "Travel Specialist");
+  await editBot(page, "Travel Specialist");
+  const settings = page.getByRole("dialog", {name: "Bot settings"});
+  const availability = settings.getByRole("switch", {name: "Allow other bots to ask for help"});
+  await expect(availability).toBeChecked();
+  await expect(settings.getByLabel(/Specialty/)).toHaveValue("");
+  await capture(settings, "bot-consultation-settings.png");
+  await availability.click();
+  await settings.getByRole("button", {name: "Save settings"}).click();
+  await expect(settings).toBeHidden();
+  await page.reload();
+  await editBot(page, "Travel Specialist");
+  await expect(availability).not.toBeChecked();
+});
+
 test("sidebar keeps the last message of an unopened bot after reload", async ({page}) => {
   await signIn(page);
   await createBot(page, "Garden");

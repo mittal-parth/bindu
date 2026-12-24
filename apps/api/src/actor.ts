@@ -6,8 +6,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { actor, setup } from "rivetkit";
 import { db, type RawAccess } from "rivetkit/db";
 import { connectionQuestion } from "./app-tools.js";
-import type { ManagedApp, QuestionAnswer, Bot, BotListItem, BrowserSession, Artifact, ChatCursor, ReplyTarget } from "../../../packages/contracts/src/index.js";
-import { suggestedAvatar, defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
+import type { ManagedApp, QuestionAnswer, Bot, BotSettings, BotListItem, BrowserSession, Artifact, ChatCursor, ReplyTarget } from "../../../packages/contracts/src/index.js";
+import { suggestedAvatar, defaultAvatar } from "@bindu/contracts/avatar";
 import type { AssistantImportInput, AssistantImportResult } from "@bindu/contracts/grok";
 import { AssistantImportError, importLimits, planAssistantImport } from "./grok-import.js";
 import { answerQuestion, pendingQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, botPreviews, newOwnerState, readHistory, readEvents, resolveReply, runConsultations, setStatus, terminal } from "./state.js";
@@ -186,8 +186,8 @@ export const owner = actor({
       }
       return c.state.bots.map(bot => ({...bot, lastMessage: c.vars.previews.messages[bot.id]}));
     },
-    createBot: (c, name: string, instructions: string, avatar?: BotAvatar, consultation?: string) => {
-      const bot: Bot = { id: randomUUID(), name, instructions, avatar: avatar ?? { ...defaultAvatar }, createdAt: new Date().toISOString(), ...(consultation ? {consultation} : {}) };
+    createBot: (c, settings: BotSettings) => {
+      const bot: Bot = {...settings, id: randomUUID(), avatar: settings.avatar ?? {...defaultAvatar}, createdAt: new Date().toISOString()};
       c.state.bots.push(bot);
       c.state.botEngines[bot.id] = configuredEngine();
       track("bot_created");
@@ -248,7 +248,7 @@ export const owner = actor({
       await c.saveState({immediate: true});
       return {bots, schedules, paused, memory, skipped, notes: [...notes]};
     },
-    updateBot: (c, id: string, input: Partial<Pick<Bot, "name" | "instructions" | "avatar" | "consultation">>) => {
+    updateBot: (c, id: string, input: Partial<BotSettings>) => {
       const bot = c.state.bots.find((item) => item.id === id);
       if (!bot) return null;
       Object.assign(bot, input);
@@ -449,7 +449,7 @@ export const owner = actor({
             memory,
             browser: service && browserHooks(service,ownerId,c.state,run,()=>c.saveState({immediate:true})),
             consultations: {
-              targets: () => c.state.bots.filter(target => target.id !== bot.id && target.consultation && c.state.botEngines[target.id] === engine),
+              targets: () => c.state.bots.filter(target => target.id !== bot.id && target.consultationsEnabled !== false && c.state.botEngines[target.id] === engine),
               deadline: consultationDeadline,
               acquire: async signal => {
                 const concurrency = consultationConcurrency();

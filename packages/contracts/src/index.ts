@@ -1,7 +1,8 @@
 /** Shared web/API payloads for the Bindu pilot. */
 import type { BotAvatar } from "./avatar.js";
 
-export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar; consultation?: string };
+export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar; consultation?: string; consultationsEnabled?: boolean };
+export type BotSettings = Pick<Bot, "name" | "instructions" | "avatar" | "consultation" | "consultationsEnabled">;
 export const botConsultationDescriptionMaxLength = 300;
 /** Only the owner’s bot list includes a bounded excerpt of the latest chat message. */
 export type BotListItem = Bot & { lastMessage?: string };

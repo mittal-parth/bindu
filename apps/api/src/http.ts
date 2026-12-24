@@ -23,7 +23,13 @@ const avatarInput = z.object({ shape: z.string(), color: z.string(), material: z
   }
   return avatar;
 });
-const botFields = z.object({ avatar: avatarInput.optional(), name: z.string().trim().min(1).max(120), instructions: z.string().max(20_000), consultation: z.string().trim().max(botConsultationDescriptionMaxLength).optional() }).strict();
+const botFields = z.object({
+  avatar: avatarInput.optional(),
+  name: z.string().trim().min(1).max(120),
+  instructions: z.string().max(20_000),
+  consultation: z.string().trim().max(botConsultationDescriptionMaxLength).optional(),
+  consultationsEnabled: z.boolean().optional(),
+}).strict();
 const botInput = botFields.extend({instructions:botFields.shape.instructions.default("")});
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
 const notFound = () => json({ error: "Not found" }, 404);
@@ -160,7 +166,7 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
           if (method === "GET") return json(await owner.bots());
           if (method === "POST") {
             const input = await body(request, botInput);
-            return json(await owner.createBot(input.name, input.instructions, input.avatar, input.consultation), 201);
+            return json(await owner.createBot(input), 201);
           }
         }
         if (path.length === 2 && method === "PATCH") {

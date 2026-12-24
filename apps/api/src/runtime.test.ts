@@ -74,21 +74,23 @@ test("bot avatar presets persist and reject invalid or cross-owner edits", async
   expect(legacy.avatar?.material).toBe("flat");
 });
 
-test("owners can enable and clear a bot specialty", async () => {
+test("owners can opt a bot out of consultation independently of its specialty", async () => {
   const bot = await parsed<Bot>(await request("bots", "POST", {name: "Forecasts", consultation: "  Local forecasts  "}));
   expect(bot.consultation).toBe("Local forecasts");
-  expect((await request(`bots/${bot.id}`, "PATCH", {consultation: "Flights"}, "fixture-bob")).status).toBe(404);
+  expect((await request(`bots/${bot.id}`, "PATCH", {consultationsEnabled: false}, "fixture-bob")).status).toBe(404);
   expect((await request(`bots/${bot.id}`, "PATCH", {consultation: "x".repeat(301)})).status).toBe(400);
+  await parsed(await request(`bots/${bot.id}`, "PATCH", {consultationsEnabled: false}));
+  expect(await parsed<Bot[]>(await request("bots"))).toContainEqual(expect.objectContaining({id: bot.id, consultation: "Local forecasts", consultationsEnabled: false}));
   await parsed(await request(`bots/${bot.id}`, "PATCH", {consultation: ""}));
-  expect(await parsed<Bot[]>(await request("bots"))).toContainEqual(expect.objectContaining({id: bot.id, consultation: ""}));
+  expect(await parsed<Bot[]>(await request("bots"))).toContainEqual(expect.objectContaining({id: bot.id, consultation: "", consultationsEnabled: false}));
 });
 
 test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults two named specialists and records their results", async () => {
   vi.stubEnv("BINDU_MODEL_PROVIDER", "sarvam");
-  vi.stubEnv("BINDU_BOT_CONCURRENCY", "2");
+  vi.stubEnv("BINDU_BOT_CONCURRENCY", undefined);
   try {
     const weather = await parsed<Bot>(await request("bots", "POST", {
-      name: "Weather Planner", consultation: "Current weather and forecasts", instructions: "Use public web search to verify current forecasts and include a link.",
+      name: "Weather Planner", instructions: "Use public web search to verify current forecasts and include a link.",
     }));
     const transit = await parsed<Bot>(await request("bots", "POST", {name: "Transit Planner", consultation: "Local transportation"}));
     const planner = await parsed<Bot>(await request("bots", "POST", {name: "Trip Planner"}));
@@ -109,6 +111,11 @@ test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults
     const automatic = await events(await request(`${path}/${followUp.id}/events`));
     expect(automatic.at(-1)).toMatchObject({type: "status", status: "completed"});
     expect(automatic).toContainEqual(expect.objectContaining({type: "consultation", consultation: expect.objectContaining({botId: weather.id, status: "completed"})}));
+    await parsed(await request(`bots/${weather.id}`, "PATCH", {consultationsEnabled: false}));
+    const optedOut = await parsed<Run>(await request(path, "POST", {prompt: "Please ask Weather Planner for a second opinion. If it's unavailable, tell me that."}));
+    const afterOptOut = await events(await request(`${path}/${optedOut.id}/events`));
+    expect(afterOptOut.at(-1)).toMatchObject({type: "status", status: "completed"});
+    expect(afterOptOut.some(event => event.type === "consultation" && event.consultation.botId === weather.id)).toBe(false);
   } finally { vi.unstubAllEnvs(); }
 }, 150_000);
 
