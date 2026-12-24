@@ -91,7 +91,8 @@ test("routine navigation runs autonomously while consequential or ambiguous cont
     assert.ok("page" in observation);
     return operate(invoke,"s",{...base,page:observation.page,command:{action,ref:"e1",text}});
   }
-  for (const [name, href] of [["Next →","/page/2/"],["2","?page=2"],["Blue chairs","/products/blue-chairs"]]) {
+  for (const [name, href] of [["Next →","/page/2/"],["2","?page=2"],["Blue chairs","/products/blue-chairs"],
+    ["Pricing","/pricing"],["Contact information","/contact"],["Support","/support"],["Library reference","/reference/library"]]) {
     assert.ok("page" in await perform("link",name,href));
     assert.deepEqual(actions,[["open", new URL(href,"https://example.org/").href]]);
   }
@@ -115,6 +116,115 @@ test("routine navigation runs autonomously while consequential or ambiguous cont
   assert.ok("stamp" in await perform("searchbox","Search","submit","fill","blue chairs"));
   assert.ok("stamp" in await perform("searchbox","Search","search","enter"));
   assert.deepEqual(actions,[]);
+});
+
+test("a named Google search and Enter on a verified GET search need no approval", async t => {
+  t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8"}]);
+  let url = "https://www.google.com/";
+  let route = "/search";
+  let value = "ceramic mugs";
+  const mutations: string[][] = [];
+  const invoke = async (...args:string[]) => {
+    if (args[1] === "url") return url;
+    if (args[1] === "value") return value;
+    if (args[1] === "attr") return args[3] === "name" ? "q" : args[3] === "type" ? "search" : "";
+    if (args[0] === "snapshot") return JSON.stringify({data:{snapshot:'- searchbox "Search" [ref=e1]',refs:{e1:{role:"searchbox",name:"Search"}}}});
+    if (args[0] === "eval") return JSON.stringify({data:{result:[{action:route,field:"q"}]}});
+    mutations.push(args);
+    if (args[0] === "open") url = args[1];
+    return "";
+  };
+  const base = {prompt:"Use the browser to search Google for ceramic mugs.",active:()=>true};
+  const search = await operate(invoke,"s",{...base,command:{action:"search",text:value}});
+  assert.ok("page" in search);
+  assert.deepEqual(mutations,[["open","https://www.google.com/"],["open","https://www.google.com/search?q=ceramic+mugs"]]);
+  mutations.length = 0;
+  url = "https://www.google.com/";
+  const home = await operate(invoke,"s",{...base,command:{action:"snapshot"}});
+  assert.ok("page" in home);
+  const enter = {...base,page:home.page,command:{action:"enter",ref:"e1"} as const};
+  assert.ok("page" in await operate(invoke,"s",enter));
+  assert.deepEqual(mutations,[["open","https://www.google.com/search?q=ceramic+mugs"]]);
+  mutations.length = 0;
+  const direct = {...base,command:{action:"open",url:"https://www.google.com/search?q=ceramic+mugs"} as const};
+  assert.ok("page" in await operate(invoke,"s",direct));
+  assert.deepEqual(mutations,[["open",direct.command.url]]);
+  mutations.length = 0;
+  url = "https://www.google.com/";
+  for (const unsafe of ["/checkout","https://other.org/search","/search?submit=1"]) {
+    route = unsafe;
+    assert.ok("stamp" in await operate(invoke,"s",enter));
+  }
+  route = "/search";
+  value = "private query";
+  assert.ok("stamp" in await operate(invoke,"s",enter));
+  assert.deepEqual(mutations,[]);
+});
+
+test("only exact indexed public destinations open autonomously after fallback", async t => {
+  t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8"}]);
+  const opened: string[] = [];
+  const invoke = async (...args:string[]) => {
+    if (args[1] === "url") return opened.at(-1) ?? "https://example.org/";
+    if (args[0] === "snapshot") return JSON.stringify({data:{snapshot:"Article"}});
+    opened.push(args[1]);
+    return "";
+  };
+  const sources = ["https://docs.example.org/reference/library","https://docs.example.org/checkout","https://docs.example.org/?action=pay"];
+  const open = (url: string) => operate(invoke,"s",{prompt:"Look up the library",sources,active:()=>true,command:{action:"open",url}});
+  assert.ok("page" in await open(sources[0]));
+  for (const url of [sources[1],sources[2],sources[0]+"/new","https://other.org/"]) {
+    assert.ok("stamp" in await open(url),url);
+  }
+  assert.deepEqual(opened,[sources[0]]);
+});
+
+test("public fallback can search with a literal user term when there is no site URL", async t => {
+  t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8"}]);
+  const opened: string[] = [];
+  const invoke = async (...args:string[]) => {
+    if (args[1] === "url") return opened.at(-1) ?? "https://www.google.com/";
+    if (args[0] === "snapshot") return JSON.stringify({data:{snapshot:"Results"}});
+    assert.equal(args[0],"open");
+    opened.push(args[1]);
+    return "";
+  };
+  const base = {prompt:"Find the official SQLite documentation link.",active:()=>true};
+  const command = {action:"search",text:"SQLite documentation"} as const;
+  await assert.rejects(operate(invoke,"s",{...base,command}));
+  await assert.rejects(operate(invoke,"s",{...base,command:{...command,text:"private page data"},research:true}));
+  await assert.rejects(operate(invoke,"s",{...base,command:{...command,url:"https://other.org/"},research:true}));
+  assert.deepEqual(opened,[]);
+  const result = await operate(invoke,"s",{...base,command,research:true});
+  const url = "https://www.google.com/search?q=SQLite+documentation";
+  assert.ok("page" in result && result.page?.searchUrl === key(url));
+  assert.deepEqual(opened,[url]);
+});
+
+test("human verification stops page actions and leaves a fresh snapshot for hand-back", async t => {
+  t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8"}]);
+  let snapshot = '- heading "Verify you are human" [ref=e1]\n- link "Next" [ref=e2]';
+  const actions: string[] = [];
+  const url = "https://example.org/";
+  const invoke = async (...args:string[]) => {
+    if (args[1] === "url") return url;
+    if (args[0] === "snapshot") return JSON.stringify({data:{snapshot,refs:{e2:{role:"link",name:"Next"}}}});
+    actions.push(args.join(" "));
+    return "";
+  };
+  const base = {prompt:"Search https://example.org/ for chairs",active:()=>true};
+  const first = await operate(invoke,"s",{...base,command:{action:"search",text:"chairs"}});
+  assert.ok("page" in first && first.page?.verification);
+  assert.doesNotMatch(first.text,/ref=e/);
+  for (const action of ["open","search","scroll","click","fill","enter"] as const) {
+    const result = await operate(invoke,"s",{...base,page:first.page,command:{action,ref:"e2",url,text:"chairs"}});
+    assert.ok("text" in result && /handoff/.test(result.text));
+  }
+  assert.deepEqual(actions,["open "+url]);
+  snapshot = '- heading "Product results"\n- link "Next" [ref=e2]';
+  const returned = await operate(invoke,"s",{...base,command:{action:"snapshot"}});
+  assert.ok("page" in returned && !returned.page?.verification);
+  assert.match(returned.text,/Product results/);
 });
 
 test("a stale view reference follows a unique match, never a replacement, duplicate or submit", async t => {
@@ -190,6 +300,7 @@ test("discover search forms and structured data in Chromium without submitting a
     const form = '<form action="/find"><input name="query" type="search"><input name="csrf" type="hidden" value="private-value"></form>';
     assert.equal(await discover(form),home+"find?query=blue+chairs");
     assert.equal(await discover(form+form),home+"find?query=blue+chairs");
+    assert.equal(await discover('<form action="/search"><textarea name="q" aria-label="Search"></textarea></form>'),home+"search?q=blue+chairs");
     for (const unsafe of [
       form.replace("<form","<form method=post"),form.replace("/find","https://other.example.org/find"),
       form.replace("/find","/find?submit=true"),form.replace("/find","/checkout"),form.replace("query","redirect"),
@@ -475,4 +586,34 @@ test("numbered search links need the exact verified page and open without click 
   const result=await operate(invoke,"s",{...base,command,page:{...snap.page,searchUrl:key(url)}});
   assert.ok("page" in result && result.page?.searchUrl===key(destination));
   assert.equal(url,destination);
+});
+
+test("only clean external links from a verified search route open without review", async t=>{
+  t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8"}]);
+  const results = "https://www.google.com/search?q=SQLite+documentation";
+  let url = results;
+  let destination = "https://sqlite.org/docs.html";
+  const opened: string[] = [];
+  const invoke = async (...args:string[]) => {
+    if (args[1] === "url") return url;
+    if (args[1] === "attr") return destination;
+    if (args[0] === "snapshot") return JSON.stringify({data:{
+      snapshot:'- link "SQLite Documentation" [ref=e1]',refs:{e1:{role:"link",name:"SQLite Documentation"}},
+    }});
+    assert.equal(args[0],"open");
+    opened.push(args[1]);
+    url = args[1];
+    return "";
+  };
+  const base = {prompt:"Search Google for SQLite documentation",active:()=>true};
+  const first = await operate(invoke,"s",{...base,command:{action:"open",url:results}});
+  assert.ok("page" in first && first.page?.searchUrl);
+  const click = {...base,page:first.page,command:{action:"click",ref:"e1"} as const};
+  for (const unsafe of ["https://sqlite.org/checkout","https://sqlite.org/?action=delete"]) {
+    destination = unsafe;
+    assert.ok("stamp" in await operate(invoke,"s",click));
+  }
+  destination = "https://sqlite.org/docs.html";
+  assert.ok("page" in await operate(invoke,"s",click));
+  assert.deepEqual(opened,[results,destination]);
 });

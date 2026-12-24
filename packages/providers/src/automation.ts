@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import ipaddr from "ipaddr.js";
 import type { Page } from "playwright";
 import { key, ProviderError } from "./store.js";
-import { discoveredSearch, filterMetadata, requestedFilter, requestedTerm, requestedUrls, sameSearch, searchMetadata, searchPagination, sensitive } from "./browser-search.js";
+import { discoveredSearch, filterMetadata, publicFallbackSearch, requestedFilter, requestedSearchSites, requestedSearchUrl, requestedTerm, requestedUrls, sameSearch, searchMetadata, searchPagination, sensitive } from "./browser-search.js";
 
 type Invoke = (...args: string[]) => Promise<string>;
 /** Attach only to the session Bindu started. Keep AWS credentials and CLI diagnostics out of logs. */
@@ -47,7 +47,7 @@ export async function withAgentBrowser<T>(connection: {url: string; headers: Rec
 export const browserActions = ["open", "search", "snapshot", "click", "fill", "enter", "scroll", "screenshot", "handoff"] as const;
 export type BrowserAction = { action: typeof browserActions[number]; url?: string; ref?: string; text?: string };
 export type BrowserReview = { stamp: string; summary: string; preview: string };
-export type BrowserPage = { digest: string; searchUrl?: string; controls: Record<string, string> };
+export type BrowserPage = { digest: string; searchUrl?: string; controls: Record<string, string>; verification?: boolean };
 export type BrowserObservation = { text: string; page?: BrowserPage; image?: string };
 export type BrowserRequest = {
   command: BrowserAction;
@@ -56,6 +56,8 @@ export type BrowserRequest = {
   permit?: string;
   active: () => boolean;
   visual?: boolean;
+  sources?: readonly string[];
+  research?: boolean;
 };
 
 function reject(message: string): never {
@@ -140,10 +142,13 @@ function browsingUrl(url: URL) {
 function browsingLink(current: URL, target: URL, name: string) {
   if (target.origin !== current.origin || !browsingUrl(target) || changesState(name)) return false;
   return /^(?:(?:next|prev(?:ious)?|first|last)(?: page)?|page \d+|\d+|home|back|more|read more|view details|learn more)$/i.test(name.replace(/[←→‹›«»]/g,"").trim())
-    || /^\/(?:articles?|blogs?|catalog(?:ue)?|categor(?:y|ies)|collections?|docs?|documentation|guides?|help|news|page|products?|search|tags?|wiki)(?:\/|$)/i.test(target.pathname);
+    || /^\/(?:about|articles?|blogs?|catalog(?:ue)?|categor(?:y|ies)|collections?|contact|docs?|documentation|faq|guides?|help|learn|news|page|pricing|products?|reference|resources?|search|support|tags?|wiki)(?:\/|$)/i.test(target.pathname);
 }
 
 type Snapshot = { snapshot: string; refs?: Record<string, { role: string; name?: string }> };
+const verificationControl = /\b(?:(?:re|h)?captcha|verify (?:that )?you(?: are|'re)? (?:a )?human|i(?: am|'m) not a robot|press (?:&|and) hold (?:to )?verify)\b/i;
+const verificationHeading = /(?:^|\n)\s*- (?:heading|alert|status|paragraph|StaticText) "(?:please )?(?:verify (?:that )?you(?: are|'re) (?:a )?human|checking (?:if |whether )?(?:your browser|you are human)|human verification(?: required)?)[.!… ]*"(?:\s|$)/i;
+const verificationMessage = "Human verification required. Stop interacting with this site. Use handoff if the user needs to complete verification, or report the block.";
 const viewButton = /^(?:open search|show search|next page|previous page|show more|load more|show less|expand|collapse|zoom in|zoom out|open menu|close menu|show filters|hide filters)$/i;
 const searchField = /^(?:search|filter)(?: .*)?$/i;
 
@@ -259,8 +264,14 @@ async function inspect(invoke: Invoke, prompt: string) {
   const data = JSON.parse(await invoke("snapshot", "--json")).data as Snapshot;
   if ((await invoke("get", "url")).trim() !== url.href) reject("Page changed. Take a fresh snapshot.");
   const { controls, headings, results, filters } = viewControls(url, data, prompt);
-  const page: BrowserPage = { digest:key(JSON.stringify([url.href, data.snapshot, data.refs])), controls };
-  const text = JSON.stringify({ origin: url.origin, untrustedPage: pageText(data.snapshot, results ? prompt : undefined) });
+  const verification = verificationHeading.test(data.snapshot) ||
+    (/(?:^|\.)google\.com$/.test(url.hostname) && /^\/sorry(?:\/|$)/.test(url.pathname)) ||
+    Object.values(data.refs ?? {}).some(target =>
+    ["button","checkbox","iframe"].includes(target.role) && verificationControl.test(target.name ?? ""));
+  const page: BrowserPage = { digest:key(JSON.stringify([url.href, data.snapshot, data.refs])), controls: verification ? {} : controls };
+  if (verification) page.verification = true;
+  const text = verification ? verificationMessage :
+    JSON.stringify({ origin: url.origin, untrustedPage: pageText(data.snapshot, results ? prompt : undefined) });
   return { page, text, data, url, headings, results, filters };
 }
 
@@ -303,7 +314,7 @@ export async function searchImage(page: Page, expected: string) {
  * page-provided link as a search destination. */
 async function searchSite(invoke: Invoke, request: BrowserRequest) {
   if (request.command.url) return destinationUrl(request.command.url);
-  const sites = requestedUrls(request.prompt);
+  const sites = requestedSearchSites(request.prompt);
   const current = request.page && URL.parse((await invoke("get","url")).trim());
   const matches = current ? sites.filter(site => current.origin === site.origin) : sites;
   if (matches.length !== 1) reject("Specify the exact HTTPS website from the request as url for search.");
@@ -315,6 +326,9 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
   const { command, prompt, permit, active } = request;
   const { action, ref, text } = command;
   if (!active()) reject("Run stopped.");
+  if (request.page?.verification && !permit && ["open","search","scroll"].includes(action)) {
+    return {page:request.page,text:verificationMessage};
+  }
   function review(summary: string, preview: string, page?: string) {
     const stamp = key(JSON.stringify([session, action, command.url, ref, text, page]));
     if (permit === undefined) return { summary, preview, stamp };
@@ -325,39 +339,56 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
   let searchUrl: string | undefined;
   if (!permit && (action === "scroll" || action === "snapshot" || action === "click")) searchUrl = request.page?.searchUrl;
   if (action === "search") {
-    const site = await searchSite(invoke,request);
-    if (permit || !text || !requestedTerm(prompt, text) || !browsingUrl(site) ||
-        !requestedUrls(prompt).some(token => token.href === site.href)) {
-      reject("Use a website and literal search terms supplied by the user.");
-    }
-    await publicPage(site.href);
-    if (!active()) reject("Run stopped.");
-    await invoke("open", site.href);
-    const current = await publicPage((await invoke("get","url")).trim());
-    if (current.origin === site.origin && browsingUrl(current) && active()) {
-      const metadata = JSON.parse(await invoke("eval", searchMetadata, "--json").catch(() => "{}")).data?.result;
-      route = discoveredSearch(current, metadata, text);
-    }
-    if (!route || changesState(route.pathname) || /%/.test(route.pathname) ||
-        (await invoke("get","url")).trim() !== current.href) {
-      const {page,text:snapshot} = await inspect(invoke,prompt);
-      return {page, text:"No verified search route. Use the visible search controls. " + snapshot};
+    if (permit || !text || !requestedTerm(prompt,text)) reject("Use a short literal search term supplied by the user.");
+    if (request.research && !command.url) route = publicFallbackSearch(prompt,text);
+    if (!route) {
+      const site = await searchSite(invoke,request);
+      if (!browsingUrl(site) || !requestedSearchSites(prompt).some(token => token.href === site.href)) {
+        reject("Use a website supplied by the user.");
+      }
+      await publicPage(site.href);
+      if (!active()) reject("Run stopped.");
+      await invoke("open", site.href);
+      const home = await inspect(invoke,prompt);
+      if (home.page.verification) return {page:home.page,text:home.text};
+      const current = home.url;
+      if (current.origin === site.origin && browsingUrl(current) && active()) {
+        const metadata = JSON.parse(await invoke("eval", searchMetadata, "--json").catch(() => "{}")).data?.result;
+        route = discoveredSearch(current, metadata, text);
+      }
+      if (!route || changesState(route.pathname) || /%/.test(route.pathname) ||
+          (await invoke("get","url")).trim() !== current.href) {
+        return {page:home.page, text:"No verified search route. Use visible controls if appropriate. " + home.text};
+      }
     }
     await publicPage(route.href);
     args = ["open", route.href];
   } else if (action === "open") {
     const url = destinationUrl(command.url ?? "");
-    const explicit = requestedUrls(prompt).some(token => token.href === url.href);
-    if (permit || !explicit || !browsingUrl(url)) {
+    const explicit = requestedSearchSites(prompt).some(token => token.href === url.href);
+    const indexed = request.sources?.some(source => URL.parse(source)?.href === url.href);
+    const verifiedSearch = requestedSearchUrl(prompt,url);
+    if (request.page?.verification) reject("Approval expired because the page changed. No action taken.");
+    if (!permit && request.research && !explicit && !indexed && !verifiedSearch) {
+      const targets = [...requestedSearchSites(prompt).map(site=>site.href), ...request.sources ?? []].slice(0,5);
+      reject("Use an exact URL from the user request or web_search results for this lookup." +
+        (targets.length ? " Try: " + JSON.stringify(targets) : " Use browser search with a short literal phrase from the user and omit url."));
+    }
+    if (permit || (!verifiedSearch && (!(explicit || indexed) || !browsingUrl(url)))) {
       const pending = review("Open a website in your saved browser?", url.href);
       if (pending) return pending;
     }
     await publicPage(url.href);
+    if (verifiedSearch) route = url;
     args = ["open", url.href];
   } else if (action === "scroll") {
     args = ["scroll", "down", "600"];
   } else {
     const { page, data, url, text: snapshot, headings, results, filters } = await inspect(invoke, prompt);
+    if (page.verification) {
+      if (permit) reject("Approval expired because the page changed. No action taken.");
+      return {page,text:snapshot};
+    }
     if (action === "snapshot") return {
       page:{...page, searchUrl:searchUrl === key(url.href) ? searchUrl : undefined}, text:snapshot,
     };
@@ -378,9 +409,7 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
     if (!target) reject("Use a reference from the latest snapshot.");
     const name = clean(target.name || headings[id] || "");
     if (!name || name.length > 200 || sensitive.test(name)) reject("Ask for handoff to use this control.");
-    if (/\b(?:(?:re|h)?captcha|verify (?:that )?you(?: are|'re)? (?:a )?human|i(?: am|'m) not a robot|press (?:&|and) hold (?:to )?verify)\b/i.test(name)) {
-      reject("Human verification required. Stop and report the block. Do not interact with the challenge.");
-    }
+    if (verificationControl.test(name)) reject(verificationMessage);
     if (/(?:buy now|pay now|place order|confirm purchase|transfer funds|send money)/i.test(name)) {
       reject("Ask for handoff to complete the payment manually.");
     }
@@ -409,7 +438,11 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
         destination = destinationUrl(link.href).href;
         const nextPage = searchUrl === key(url.href) && searchPagination(url,link,name);
         if (nextPage) searchUrl = key(link.href);
-        routine = nextPage || browsingLink(url,link,name) || (results && filterLink(url,link,name,prompt));
+        // Results on a verified public search route can point to external
+        // sites. Navigate to the clean HTTPS href without running its handler.
+        const searchResult = searchUrl === key(url.href) && link.origin !== url.origin &&
+          browsingUrl(link) && !changesState(name);
+        routine = nextPage || searchResult || browsingLink(url,link,name) || (results && filterLink(url,link,name,prompt));
       } else if (page.controls[id] && (headings[id] || target.role === "button") && (browsingUrl(url) || results)) {
         const type = (await invoke("get", "attr", selector, "type")).trim().toLowerCase();
         const href = (await invoke("get", "attr", selector, "href")).trim();
@@ -424,6 +457,19 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
       args = ["fill", selector, text];
     } else if (action === "enter" && ["textbox","searchbox","combobox"].includes(target.role)) {
       args = ["press", "Enter"];
+      if (!stale && !permit && searchField.test(name)) {
+        const term = (await invoke("get","value",selector)).trim();
+        const field = (await invoke("get","attr",selector,"name")).trim();
+        if (requestedTerm(prompt,term) && requestedSearchSites(prompt).some(site => site.origin === url.origin)) {
+          const metadata = JSON.parse(await invoke("eval",searchMetadata,"--json").catch(() => "{}")).data?.result;
+          route = discoveredSearch(url,metadata,term);
+          if (route && route.searchParams.get(field) === term && !changesState(route.pathname)) {
+            routine = true;
+            destination = route.href;
+            args = ["open", destination];
+          }
+        }
+      }
     } else reject("Unsupported input. Use browser handoff for private fields.");
     if (stale && !routine) return refreshed();
     // Always validate an existing permit, even if a changed destination now looks routine.
@@ -432,7 +478,7 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
       url.origin + "\n" + label + (destination ? "\nDestination: " + destination : "") + (action === "fill" ? "\nText: " + text : "") + "\nThis may submit information or change your account.", key(page.digest + destination));
     if (pending) return pending;
     if (destination) await publicPage(destination);
-    if (action === "enter") {
+    if (action === "enter" && !routine) {
       if (!active()) reject("Run stopped.");
       await invoke("focus", selector);
     }
@@ -443,6 +489,6 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
     throw new Error("The field did not retain the requested text.");
   }
   const { page, text: snapshot, url } = await inspect(invoke, prompt);
-  if ((route && sameSearch(route,url)) || searchUrl === key(url.href)) page.searchUrl = key(url.href);
+  if (!page.verification && ((route && sameSearch(route,url)) || searchUrl === key(url.href))) page.searchUrl = key(url.href);
   return { page, text: action === "fill" ? "Field value verified. " + snapshot : snapshot };
 }

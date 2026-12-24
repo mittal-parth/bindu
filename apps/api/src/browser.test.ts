@@ -84,12 +84,32 @@ test("an unsuccessful action cannot prompt indefinitely, even with a snapshot be
   setStatus(state,run,"running");
   const automate = vi.fn().mockResolvedValue({text:"unchanged",page:{digest:"same",controls:{}}});
   const hooks = browserHooks({automate} as unknown as AgentCoreBrowserService,"owner",state,run,async()=>{});
-  for (const suffix of ["one","two"]) {
+  for (const suffix of ["one","two","three","four"]) {
     await hooks.step({action:"open",url:"https://example.org/search?query=chair&facet="+suffix});
     await hooks.step({action:"snapshot"});
   }
-  expect(await hooks.step({action:"open",url:"https://example.org/search?query=chair&facet=three"})).toMatch(/Repeated/);
+  expect(await hooks.step({action:"open",url:"https://example.org/search?query=chair&facet=five"})).toMatch(/Repeated/);
+  expect(automate).toHaveBeenCalledTimes(8);
+  expect(await hooks.step({action:"open",url:"https://example.org/catalog"})).toBe("unchanged");
+});
+
+test("transient reads retry within a bound, while actions with uncertain effects refresh first", async () => {
+  const {state,run,session} = pending();
+  state.browsing![run.id] = {session,signals:{}};
+  setStatus(state,run,"running");
+  const automate = vi.fn()
+    .mockRejectedValueOnce(new Error("transport lost"))
+    .mockRejectedValueOnce(new Error("transport lost"))
+    .mockResolvedValueOnce({text:"observed",page:{digest:"fresh",controls:{}}})
+    .mockRejectedValueOnce(new Error("response lost"))
+    .mockResolvedValueOnce({text:"refreshed",page:{digest:"next",controls:{}}});
+  const hooks = browserHooks({automate} as unknown as AgentCoreBrowserService,"owner",state,run,async()=>{});
+  expect(await hooks.step({action:"open",url:"https://example.org/"})).toBe("observed");
+  expect(automate).toHaveBeenCalledTimes(3);
+  expect(await hooks.step({action:"click",ref:"e1"})).toMatch(/fresh snapshot/);
   expect(automate).toHaveBeenCalledTimes(4);
+  expect(state.browsing![run.id].page).toBeUndefined();
+  expect(await hooks.step({action:"snapshot"})).toBe("refreshed");
 });
 
 test("view controls can be used again after making progress",async()=>{
