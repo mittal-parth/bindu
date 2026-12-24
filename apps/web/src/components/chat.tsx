@@ -304,7 +304,7 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
   }
   return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
     {startsGroup(run.createdAt, previousAt) && <time dateTime={run.createdAt} className="self-center text-xs text-muted-foreground">{messageTime(run.createdAt)}</time>}
-    <ChatMessage sender="You" at={run.createdAt} quote={{runId:run.id, text:run.prompt}} onReply={onReply}>
+    {!run.scheduled && <ChatMessage sender="You" at={run.createdAt} quote={{runId:run.id, text:run.prompt}} onReply={onReply}>
       {run.replyTo && <ReplyPreview quote={run.replyTo} botName={bot.name} />}
       {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
         {run.imageIds.map((id,index) => {
@@ -315,7 +315,7 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
         })}
       </div>}
       {run.prompt && <span>{run.prompt}</span>}
-    </ChatMessage>
+    </ChatMessage>}
     {parts.map((part, index) => "text" in part ? <ChatMessage sender={bot.name} key={part.eventId} at={part.at ?? run.createdAt}
       quote={{runId:run.id, eventId:part.eventId, text:part.text}} onReply={onReply}>
       <MessageResponse streaming={!terminal && index === parts.length - 1}>{part.text}</MessageResponse>

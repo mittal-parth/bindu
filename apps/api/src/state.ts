@@ -3,7 +3,7 @@ import type { BrowserFlow } from "./browser.js";
 import { newPushState, queuePush, type PushState } from "./push.js";
 import { randomUUID } from "node:crypto";
 import { messageParts, type ReplyTarget, type ReplyQuote } from "@bindu/contracts";
-import type { Approval, QuestionAnswer, Bot, BotScreen, ChatCursor, ChatPage, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
+import type { Approval, QuestionAnswer, Bot, BotScreen, ChatCursor, ChatPage, ChatRun, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
 
 export type UsageReceipt = { id: string; at: number; botId: string; input: number; output: number };
 
@@ -162,9 +162,14 @@ export function readHistory(state: OwnerState, botId: string, cursor?: ChatCurso
   }
   if (!runs.length) return { runs: [] };
   if (!forward) runs.reverse();
-  const events = new Map<string, RunEvent[]>(runs.map(run => [run.id, []]));
-  for (const event of state.events) events.get(event.runId)?.push(event);
-  return { runs: runs.map(run => ({ ...run, events: events.get(run.id) })), before, previousCreatedAt };
+  const page = new Map<string, ChatRun>(runs.map(run => [run.id, { ...run, events: [] }]));
+  // Receipts survive schedule edits and deletion, including for older history pages.
+  for (const receipt of state.receipts) {
+    const run = page.get(receipt.runId);
+    if (run) run.scheduled = true;
+  }
+  for (const event of state.events) page.get(event.runId)?.events?.push(event);
+  return { runs: [...page.values()], before, previousCreatedAt };
 }
 
 export function readEvents(state: OwnerState, botId: string, runId: string, cursor: number) {
