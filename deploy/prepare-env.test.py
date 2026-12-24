@@ -30,12 +30,21 @@ class PrepareEnvTest(unittest.TestCase):
             module.main()
             self.assertNotIn("VAPID", write.call_args.args[1])
             self.assertNotIn("POSTHOG", write.call_args.args[1])
-            secret.update(BINDU_VAPID_PRIVATE_KEY="test-value", POSTHOG_PROJECT_TOKEN="phc_test", POSTHOG_REGION="eu")
+            self.assertNotIn("BINDU_BOT_CONCURRENCY", write.call_args.args[1])
+            secret.update(BINDU_VAPID_PRIVATE_KEY="test-value", POSTHOG_PROJECT_TOKEN="phc_test",
+                          POSTHOG_REGION="eu", BINDU_BOT_CONCURRENCY="5")
             fetch.return_value.stdout = json.dumps(secret)
             module.main()
             self.assertIn("POSTHOG_PROJECT_TOKEN='phc_test'", write.call_args.args[1])
             self.assertIn("POSTHOG_REGION='eu'", write.call_args.args[1])
             self.assertIn("BINDU_VAPID_PRIVATE_KEY='test-value'", write.call_args.args[1])
+            self.assertIn("BINDU_BOT_CONCURRENCY='5'", write.call_args.args[1])
+            secret["BINDU_BOT_CONCURRENCY"] = "13"
+            fetch.return_value.stdout = json.dumps(secret)
+            write.reset_mock()
+            with self.assertRaisesRegex(SystemExit, "BINDU_BOT_CONCURRENCY must be a string from 1 to 12"):
+                module.main()
+            write.assert_not_called()
 
     def test_private_atomic_file(self):
         with tempfile.TemporaryDirectory() as parent:

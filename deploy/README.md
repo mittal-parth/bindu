@@ -83,6 +83,8 @@ The rollout checks free space again before changing the checkout. If less than 1
 
    Add the optional `TAVILY_API_KEY` string to enable public web search in the API.
 
+   Set the optional `BINDU_BOT_CONCURRENCY` string to a whole number from 1 to 12 to control parallel bot handoffs per account. It defaults to five. To apply a later change, rerender the host environment and recreate the API container.
+
    To enable [anonymous product counts](../README.md#product-analytics), add `POSTHOG_PROJECT_TOKEN` (a `phc_` project token) and `POSTHOG_REGION` (`us` or `eu`) to the same secret. Only the API receives them. Omit both to disable analytics.
 2. Update the reviewed stack with `DeployHost=true AppSecretArn=<secret-arn> ExpiryDate=`, keeping the same browser name and region. A blank expiry removes the staging review tag from the persistent stack. Preview and review the change set. The template creates a public subnet and only opens TCP 80/443, a single EC2 instance with IMDSv2, SSM access, an Elastic IP, a separately encrypted gp3 EBS volume, versioned private Rivet object storage and a private CloudWatch log group. Bootstrap installs the pinned Docker Compose version and mounts the volume at `/srv/bindu/state`. Docker requires that mount before starting. The API and control plane share only the private Docker network. The host role supplies short-lived AWS credentials to trusted containers. Do not schedule arbitrary untrusted containers on this host.
 3. Obtain stack outputs without exposing secret values:

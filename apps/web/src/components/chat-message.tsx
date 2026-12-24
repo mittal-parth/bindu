@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 export function ReplyPreview({ quote, botName }: { quote: ReplyQuote; botName: string }) {
   return <div className="min-w-0 truncate border-l-2 border-current/35 pl-2 text-sm">
-    <div className="text-xs font-medium">{quote.eventId ? botName : "You"}</div>
+    <div className="text-xs font-medium">{quote.sender ?? (quote.eventId ? botName : "You")}</div>
     <span className="opacity-75">{quote.text || "Image"}</span>
   </div>;
 }
@@ -29,7 +29,8 @@ const replyDistance = 60;
 export function ChatMessage({ children, sender, ...props }: MessageProps & { children: ReactNode; sender: string }) {
   const { quote, onReply } = props;
   const assistant = !!quote.eventId;
-  const direction = assistant ? 1 : -1;
+  const incoming = assistant || !!quote.sender;
+  const direction = incoming ? 1 : -1;
   const tracking = useRef(false);
   const [distance, setDistance] = useState(0);
   function resetSwipe() {
@@ -52,9 +53,9 @@ export function ChatMessage({ children, sender, ...props }: MessageProps & { chi
     },
     onTouchEndOrOnMouseUp: resetSwipe,
   });
-  return <Message from={assistant ? "assistant" : "user"} className="relative">
+  return <Message from={incoming ? "assistant" : "user"} className="relative">
     <span className="sr-only">{sender} <time dateTime={props.at}>{messageTime(props.at)}</time></span>
-    {distance > 0 && <Reply aria-hidden className={`absolute size-4 ${assistant ? "left-2" : "right-2 -scale-x-100"}`}
+    {distance > 0 && <Reply aria-hidden className={`absolute size-4 ${incoming ? "left-2" : "right-2 -scale-x-100"}`}
       style={{ opacity: distance === replyDistance ? 1 : distance / (2 * replyDistance) }} />}
     <MessageContent {...swipe} data-testid={assistant ? "assistant-reply" : undefined}
       data-reply-text={assistant ? quote.text : undefined}
@@ -72,7 +73,7 @@ export function ChatMessage({ children, sender, ...props }: MessageProps & { chi
 function MessageActions({ quote, at, onReply }: MessageProps) {
   const [feedback, setFeedback] = useState("");
   const replying = useRef(false);
-  const assistant = !!quote.eventId;
+  const incoming = !!quote.eventId || !!quote.sender;
   useEffect(() => {
     if (!feedback) return;
     const timer = setTimeout(() => setFeedback(""), 1800);
@@ -86,10 +87,10 @@ function MessageActions({ quote, at, onReply }: MessageProps) {
       setFeedback("Couldn’t copy");
     }
   }
-  return <span className={`message-actions relative flex shrink-0 items-center text-muted-foreground ${assistant ? "-mr-2 md:pl-1" : "-ml-2 flex-row-reverse md:pr-1"}`}>
+  return <span className={`message-actions relative flex shrink-0 items-center text-muted-foreground ${incoming ? "-mr-2 md:pl-1" : "-ml-2 flex-row-reverse md:pr-1"}`}>
     <Button type="button" size="icon" variant="ghost" aria-label="Reply" title="Reply"
       className="hidden md:inline-flex" onClick={() => onReply(quote)}>
-      <Reply className={assistant ? "" : "-scale-x-100"} />
+      <Reply className={incoming ? "" : "-scale-x-100"} />
     </Button>
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
@@ -97,7 +98,7 @@ function MessageActions({ quote, at, onReply }: MessageProps) {
           {feedback === "Copied" ? <Check /> : <Ellipsis />}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={assistant ? "start" : "end"} className="w-max min-w-40 rounded-xl" onCloseAutoFocus={event => {
+      <DropdownMenuContent align={incoming ? "start" : "end"} className="w-max min-w-40 rounded-xl" onCloseAutoFocus={event => {
         if (replying.current) {
           event.preventDefault();
           replying.current = false;

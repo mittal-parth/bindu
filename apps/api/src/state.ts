@@ -3,7 +3,7 @@ import type { BrowserFlow } from "./browser.js";
 import { newPushState, queuePush, type PushState } from "./push.js";
 import { randomUUID } from "node:crypto";
 import { messageParts, type ReplyTarget, type ReplyQuote } from "@bindu/contracts";
-import type { Approval, QuestionAnswer, Bot, BotScreen, ChatCursor, ChatPage, ChatRun, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
+import type { Approval, QuestionAnswer, Bot, BotHandoff, BotScreen, ChatCursor, ChatPage, ChatRun, Run, RunEvent, RunStatus, Schedule, ScheduleReceipt } from "../../../packages/contracts/src/index.js";
 
 export type UsageReceipt = { id: string; at: number; botId: string; input: number; output: number };
 
@@ -30,6 +30,8 @@ export type OwnerState = {
   baseByRun: Record<string,number>;
   /** Last run per bot already read by background memory capture. */
   memoryCaptured?: Record<string, string>;
+  /** Final replies to peer requests, separate from streamed narration. */
+  handoffReplies?: Record<string, string>;
 };
 
 export const newOwnerState = (): OwnerState => ({
@@ -84,7 +86,13 @@ export function botScreen(state: OwnerState, botId: string): BotScreen | null {
 export function setStatus(state: OwnerState, run: Run, status: RunStatus) {
   run.status = status;
   emit(state, run.id, { type: "status", status });
-  queuePush(state, run);
+  if (run.handoff) {
+    const progress = status === "interrupted" ? (Date.now() >= run.handoff.deadline ? "timed_out" : "failed")
+      : status === "waiting" || status === "consulting" ? "running" : status;
+    emit(state, run.handoff.sourceRunId, {type: "consultation", consultation: {
+      id: run.id, botId: run.botId, botName: state.bots.find(bot => bot.id === run.botId)?.name ?? "Bot", status: progress,
+    }});
+  } else queuePush(state, run);
   if (terminal(status)) track(`run_${status}`);
 }
 
@@ -100,14 +108,14 @@ export function resolveReply(state: OwnerState, botId: string, target: ReplyTarg
     if (!part || !("text" in part)) return;
     text = part.text;
   }
-  return { ...target, text: text.length > 2000 ? text.slice(0, 2000) + "…" : text };
+  return { ...target, ...(eventId === undefined && source.handoff ? {sender: source.handoff.sourceBotName} : {}), text: text.length > 2000 ? text.slice(0, 2000) + "…" : text };
 }
 
-export function enqueue(state: OwnerState, botId: string, prompt: string, imageIds?: string[], replyTo?: ReplyQuote): Run {
+export function enqueue(state: OwnerState, botId: string, prompt: string, imageIds?: string[], replyTo?: ReplyQuote, handoff?: BotHandoff): Run {
   if (!state.bots.some((bot) => bot.id === botId)) throw new Error("Bot not found");
-  const run: Run = { id: randomUUID(), botId, prompt, ...(replyTo ? { replyTo } : {}), ...(imageIds?.length ? {imageIds} : {}), createdAt: new Date().toISOString(), status: "queued" };
+  const run: Run = { id: randomUUID(), botId, prompt, ...(replyTo ? { replyTo } : {}), ...(imageIds?.length ? {imageIds} : {}), ...(handoff ? {handoff} : {}), createdAt: new Date().toISOString(), status: "queued" };
   state.runs.push(run);
-  emit(state, run.id, { type: "status", status: "queued" });
+  setStatus(state, run, "queued");
   return run;
 }
 

@@ -4,7 +4,7 @@ import { ChatActions } from "./chat-actions";
 import { AppQuestion } from "./app-connections";
 import { ApprovalCard, QuestionCard } from "./chat-decisions";
 import { Dictation } from "./dictation";
-import { memo, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { X, LoaderCircle, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message } from "@/lib/api";
 import type { Approval, Bot, BotScreen, ChatRun, Run, ReplyQuote, QuestionAnswer } from "@/lib/contracts";
@@ -13,7 +13,7 @@ import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotPortrait, PenIcon } from "./bindu-art";
 import { BotAvatar } from "./bot-avatar";
 import { defaultAvatar } from "@bindu/contracts/avatar";
-import { chatImageLimits as limits, messageParts } from "@bindu/contracts";
+import { chatImageLimits as limits, messageParts, type BotConsultation } from "@bindu/contracts";
 import { ChatMessage, ReplyPreview } from "./chat-message";
 import { messageTime, startsGroup } from "@/lib/message-time";
 import { ImagePreview, PrivateImage } from "./private-image";
@@ -294,6 +294,16 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
   for (const approval of Object.values(overrides ?? {})) if (approvals.get(approval.id)?.status === "pending") approvals.set(approval.id, approval);
   const errors = events.flatMap((event) => event.type === "error" ? [event.message] : []);
   const terminal = terminalStatuses.has(currentStatus);
+  const consultations = new Map<BotConsultation["id"], BotConsultation>();
+  for (const event of events) if (event.type === "consultation") consultations.set(event.consultation.id, event.consultation);
+  const specialists = [...consultations.values()];
+  const formatBots = (items: BotConsultation[]) => new Intl.ListFormat().format([...new Set(items.map(item => item.botName))]);
+  const sources = specialists.filter(item => item.status === "completed");
+  const pendingSpecialists = specialists.filter(item => item.status === "queued" || item.status === "running");
+  const attribution = specialists.length > 0 && <p className="-mb-2 text-xs text-muted-foreground" data-testid="bot-attribution" aria-live="polite">
+    {sources.length ? `With input from ${formatBots(sources)}` : terminal || !pendingSpecialists.length ? `Asked ${formatBots(specialists)}` : `Asking ${formatBots(pendingSpecialists)}…`}
+  </p>;
+  const lastReply = parts.findLastIndex(part => "text" in part);
   async function stop() {
     setStopping(true);
     try { await api.json<Run>(`${runPath(bot.id, run.id)}/cancel`, post()); }
@@ -306,26 +316,33 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
   }
   return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
     {startsGroup(run.createdAt, previousAt) && <time dateTime={run.createdAt} className="self-center text-xs text-muted-foreground">{messageTime(run.createdAt)}</time>}
-    {!run.scheduled && <ChatMessage sender="You" at={run.createdAt} quote={{runId:run.id, text:run.prompt}} onReply={onReply}>
-      {run.replyTo && <ReplyPreview quote={run.replyTo} botName={bot.name} />}
-      {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
-        {run.imageIds.map((id,index) => {
-          const path = `${botPath(bot.id)}/images/${id}`;
-          return <button key={id} type="button" className="size-24 overflow-hidden" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
-            <PrivateImage api={api} path={path} label={`Attachment ${index+1}`} className="size-24 rounded-lg object-cover" />
-          </button>;
-        })}
-      </div>}
-      {run.prompt && <span>{run.prompt}</span>}
-    </ChatMessage>}
-    {parts.map((part, index) => "text" in part ? <ChatMessage sender={bot.name} key={part.eventId} at={part.at ?? run.createdAt}
-      quote={{runId:run.id, eventId:part.eventId, text:part.text}} onReply={onReply}>
-      <MessageResponse streaming={!terminal && index === parts.length - 1}>{part.text}</MessageResponse>
-    </ChatMessage> : part.apps ? <AppQuestion api={api} key={part.id} item={part} answer={answers.get(part.id)}
+    {!run.scheduled && <Fragment>
+      {run.handoff && <p className="-mb-2 self-start text-xs text-muted-foreground" data-testid="handoff-sender">From {run.handoff.sourceBotName}</p>}
+      <ChatMessage sender={run.handoff?.sourceBotName ?? "You"} at={run.createdAt}
+        quote={{runId:run.id, text:run.prompt, sender:run.handoff?.sourceBotName}} onReply={onReply}>
+        {run.replyTo && <ReplyPreview quote={run.replyTo} botName={bot.name} />}
+        {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
+          {run.imageIds.map((id,index) => {
+            const path = `${botPath(bot.id)}/images/${id}`;
+            return <button key={id} type="button" className="size-24 overflow-hidden" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
+              <PrivateImage api={api} path={path} label={`Attachment ${index+1}`} className="size-24 rounded-lg object-cover" />
+            </button>;
+          })}
+        </div>}
+        {run.prompt && <span>{run.prompt}</span>}
+      </ChatMessage>
+    </Fragment>}
+    {parts.map((part, index) => "text" in part ? <Fragment key={part.eventId}>
+      {index === lastReply && attribution}
+      <ChatMessage sender={bot.name} at={part.at ?? run.createdAt} quote={{runId:run.id, eventId:part.eventId, text:part.text}} onReply={onReply}>
+        <MessageResponse streaming={!terminal && index === parts.length - 1}>{part.text}</MessageResponse>
+      </ChatMessage>
+    </Fragment> : part.apps ? <AppQuestion api={api} key={part.id} item={part} answer={answers.get(part.id)}
       active={currentStatus === "waiting" && !stopping}
       submit={answer => api.json(`${runPath(bot.id, run.id)}/questions/${encodeURIComponent(part.id)}`, post(answer))} /> : <QuestionCard key={`question-${part.id}`} item={part} answer={answers.get(part.id)}
       active={currentStatus === "waiting" && !stopping}
       submit={answer => api.json(`${runPath(bot.id, run.id)}/questions/${encodeURIComponent(part.id)}`, post(answer))} />)}
+    {lastReply === -1 && attribution}
     {browser?.type === "browser" && <div className="flex flex-wrap items-center gap-2 text-sm">
       <Button variant="outline" size="sm" onClick={() => onScreen({
         session: browser.session,
@@ -341,8 +358,8 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
     {connection === "connecting" && terminal && !parts.length && <p className="chat-loading text-xs text-muted-foreground">Loading reply…</p>}
     {(errors.length > 0 || failure || actionError) && <div role="alert" className="text-sm text-destructive">{[...errors, failure, actionError].filter(Boolean).join(" ")}</div>}
     {!terminal && <ThinkingIndicator bot={bot}
-      state={currentStatus === "waiting" ? "waiting" : parts.length ? "working" : "thinking"}
-      label={takeover ? "Waiting for you to hand back the browser" : currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Getting ready…" : parts.length ? "Working…" : "Thinking…"}>
+      state={currentStatus === "waiting" ? "waiting" : currentStatus === "consulting" || parts.length ? "working" : "thinking"}
+      label={takeover ? "Waiting for you to hand back the browser" : currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "consulting" ? "Waiting for other bots…" : currentStatus === "queued" ? "Getting ready…" : parts.length ? "Working…" : "Thinking…"}>
       <Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button>
     </ThinkingIndicator>}
   </article>;
