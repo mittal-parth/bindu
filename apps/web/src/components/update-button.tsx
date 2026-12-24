@@ -1,6 +1,6 @@
 "use client";
 
-/** Offer a fresh page only when the deployed web build differs from this window. */
+/** Check the deployed web build and offer a reload without losing unfinished input. */
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PenIcon } from "./bindu-art";
@@ -18,14 +18,16 @@ async function checkForUpdate({ signal }: { signal: AbortSignal }) {
   return version !== process.env.BINDU_WEB_BUILD;
 }
 
-export function UpdateButton({ banner = false }: { banner?: boolean }) {
-  const [notice, setNotice] = useState("");
-  const [updating, setUpdating] = useState(false);
+/** The sidebar owns automatic checks. Other surfaces share the result and can recheck on demand. */
+function useWebUpdate(watch?: "sidebar" | "profile", checkOnOpen = false) {
+  const [error, setError] = useState("");
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
   const { data: available, refetch } = useQuery({
     queryKey: ["web-version"],
     queryFn: checkForUpdate,
-    // The sidebar owns polling. Opening the profile menu checks the same query immediately.
-    refetchInterval: banner ? false : 60_000,
+    enabled: watch !== undefined,
+    refetchInterval: watch === "sidebar" ? 60_000 : false,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
     refetchOnReconnect: "always",
@@ -34,9 +36,9 @@ export function UpdateButton({ banner = false }: { banner?: boolean }) {
   });
 
   useEffect(() => {
-    if (banner) return;
-    // React Query observes visibility changes, but a visible window can regain focus
-    // without switching tabs. Restoring from the back/forward cache also skips mount.
+    if (watch !== "sidebar") return;
+    // React Query observes visibility changes. A visible window can also regain focus
+    // without switching tabs, and restoring from the back/forward cache skips mount.
     function check() { void refetch({ cancelRefetch: false }); }
     function restore(event: PageTransitionEvent) { if (event.persisted) check(); }
     window.addEventListener("focus", check);
@@ -45,47 +47,76 @@ export function UpdateButton({ banner = false }: { banner?: boolean }) {
       window.removeEventListener("focus", check);
       window.removeEventListener("pageshow", restore);
     };
-  }, [banner, refetch]);
+  }, [watch, refetch]);
 
-  async function update() {
-    setNotice("");
-    setUpdating(true);
-    // A phone may have gone offline, or the release may have rolled back.
+  useEffect(() => {
+    // Opening the mobile bot list can happen between automatic checks.
+    if (checkOnOpen) void refetch({ cancelRefetch: false });
+  }, [checkOnOpen, refetch]);
+
+  async function run(action: "check" | "update") {
+    setError("");
+    setBusy(true);
+    // Recheck before reloading in case the phone is offline or the release rolled back.
     const latest = await refetch({ cancelRefetch: false });
-    setUpdating(false);
-    if (latest.isError) return setNotice("Couldn’t reach Bindu. Check your connection and try again.");
-    if (!latest.data) return;
-    // The chat can still hold a draft behind the mobile bot list.
+    setBusy(false);
+    if (latest.isError) return setError("Couldn’t reach Bindu. Check your connection and try again.");
+    setChecked(true);
+    if (action !== "update" || !latest.data) return;
+    // The bot list and Settings can cover a chat that still holds unfinished input.
     if (document.querySelector('form[data-unsent="true"]')) {
-      return setNotice("Send or clear your unfinished message or answer before updating.");
+      return setError("Send or clear your unfinished message or answer before updating.");
     }
     window.location.reload();
   }
 
+  return { available, busy, checked, error, clearError: () => setError(""), run };
+}
+
+export function UpdateButton({ banner = false, checkOnOpen = false }: { banner?: boolean; checkOnOpen?: boolean }) {
+  const { available, busy, error, clearError, run } = useWebUpdate(banner ? "profile" : "sidebar", checkOnOpen);
   if (!available) return null;
   if (banner) return <>
-    <DropdownMenuItem disabled={updating} aria-busy={updating}
+    <DropdownMenuItem disabled={busy} aria-busy={busy}
       className="min-h-11 cursor-pointer justify-between rounded-xl bg-(--sun)/20 px-2.5 text-[13px] font-medium whitespace-nowrap focus:bg-(--sun)/35 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      onSelect={event => { event.preventDefault(); void update(); }}>
+      onSelect={event => { event.preventDefault(); void run("update"); }}>
       New update available
-      <span className="min-w-15 rounded-full bg-(--sun) px-2 py-1 text-center text-xs text-black!">{updating ? "Wait…" : "Update"}</span>
+      <span className="min-w-15 rounded-full bg-(--sun) px-2 py-1 text-center text-xs text-black!">{busy ? "Wait…" : "Update"}</span>
     </DropdownMenuItem>
-    {notice && <p role="alert" className="px-2.5 py-2 text-sm">{notice}</p>}
+    {error && <p role="alert" className="px-2.5 py-2 text-sm">{error}</p>}
   </>;
+
   return <>
-    <Button aria-label="Update Bindu" title="Update Bindu" size="icon-lg" disabled={updating}
+    <Button aria-label="Update Bindu" title="Update Bindu" size="icon-lg" disabled={busy} aria-busy={busy}
       className="size-11 rounded-full bg-(--sun) text-black hover:bg-(--sun) hover:brightness-95 md:size-10"
-      onClick={() => void update()}>
+      onClick={() => void run("update")}>
       <PenIcon name="update" className="size-[22px]" />
     </Button>
-    {notice && <Dialog open onOpenChange={() => setNotice("")}>
+    {error && <Dialog open onOpenChange={clearError}>
       <DialogContent className="rounded-3xl p-6">
         <DialogHeader>
           <DialogTitle>Update Bindu</DialogTitle>
-          <DialogDescription>{notice}</DialogDescription>
+          <DialogDescription>{error}</DialogDescription>
         </DialogHeader>
-        <Button className="h-11 rounded-full" onClick={() => setNotice("")}>Got it</Button>
+        <Button className="h-11 rounded-full" onClick={clearError}>Got it</Button>
       </DialogContent>
     </Dialog>}
   </>;
+}
+
+/** Allow a manual check even when no update has been detected yet. */
+export function WebUpdatesPanel() {
+  const { available, busy, checked, error, run } = useWebUpdate();
+  return <div className="space-y-3 py-3">
+    <p role="status" className="text-sm text-muted-foreground">
+      {available ? "An update is available." : checked && !error ? "Bindu is up to date." : "Check for a new version of Bindu."}
+    </p>
+    <div className="flex flex-wrap gap-2">
+      <Button variant="outline" className="h-11 rounded-full bg-background px-4" disabled={busy} aria-busy={busy}
+        onClick={() => void run("check")}>Check for updates</Button>
+      {available && <Button className="h-11 rounded-full px-4" disabled={busy} aria-busy={busy}
+        onClick={() => void run("update")}>Update Bindu</Button>}
+    </div>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </div>;
 }

@@ -6,6 +6,7 @@ import { comboFor, formatCombo, saveRequireModifier, saveSpellCheck, useApple, u
 import { Button } from "./ui/button";
 import { Switch } from "./ui/switch";
 import { ThemeToggle } from "./theme-toggle";
+import { WebUpdatesPanel } from "./update-button";
 import { Tabs } from "radix-ui";
 import { PenIcon, PenUnderline } from "./bindu-art";
 import { NotificationsPanel } from "./notifications";
@@ -68,7 +69,7 @@ export function SettingsDialog({api, account, initial, onClose, onImport, onShor
   const required = useRequireModifier();
   const spelling = useSpellCheck();
   const descriptions: Record<Section, string> = {
-    general: "Theme, typing and shortcuts",
+    general: "Theme, app updates and typing",
     account: account.name ?? account.label,
     usage: "Weekly activity",
     bots: "Import bots and schedules",
@@ -80,6 +81,10 @@ export function SettingsDialog({api, account, initial, onClose, onImport, onShor
       <section>
         <h4 className={caption}>Appearance</h4>
         <div className={group}><div className={row}>Theme <ThemeToggle labelled /></div></div>
+      </section>
+      <section>
+        <h4 className={caption}>Updates</h4>
+        <div className={group}><WebUpdatesPanel /></div>
       </section>
       <section>
         <h4 className={caption}>Typing</h4>
