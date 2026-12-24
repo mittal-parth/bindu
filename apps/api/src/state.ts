@@ -48,6 +48,15 @@ export function emit(state: OwnerState, runId: string, payload: EventPayload) {
   state.events.push({ id: state.nextEventId++, runId, at: new Date().toISOString(), ...payload });
 }
 
+/** Consultations live in the origin's Pi storage and usage ledger. */
+export function runConsultations(state: OwnerState, runId: string) {
+  const consultations = new Map<number, Extract<RunEvent, {type: "consultation"}>["consultation"]>();
+  for (const event of state.events) {
+    if (event.runId === runId && event.type === "consultation") consultations.set(event.consultation.id, event.consultation);
+  }
+  return consultations;
+}
+
 /** Match the last visible turn of each conversation without fetching or marking chats as viewed. */
 export function botPreviews(state: OwnerState) {
   const latest = new Map<string, Run>();

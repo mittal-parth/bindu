@@ -1,7 +1,8 @@
 /** Shared web/API payloads for the Bindu pilot. */
 import type { BotAvatar } from "./avatar.js";
 
-export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar };
+export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar; consultation?: string };
+export const botConsultationDescriptionMaxLength = 300;
 /** Only the owner’s bot list includes a bounded excerpt of the latest chat message. */
 export type BotListItem = Bot & { lastMessage?: string };
 export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
@@ -43,6 +44,8 @@ export type ScheduleReceipt = { scheduleId: string; occurrenceId: string; runId:
 export type BrowserSession = { id: string; runId: string; provider?: "agentcore"; status: "automating" | "taken-over" | "closed" | "expired" };
 export type Artifact = { id: string; runId: string; kind: "screenshot" | "replay"; contentType: string };
 export type BotScreen = { session?: BrowserSession; artifacts: Artifact[] };
+/** A specialist's activity in the originating chat. The specialist has a separate execution context. */
+export type BotConsultation = { id: number; botId: string; botName: string; status: "running" | "completed" | "failed" | "timed_out" };
 export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "status"; status: RunStatus }
   | { type: "text"; text: string }
@@ -51,6 +54,7 @@ export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "approval"; approval: Approval }
   | { type: "browser"; session: BrowserSession }
   | { type: "artifact"; artifact: Artifact }
+  | { type: "consultation"; consultation: BotConsultation }
   | { type: "error"; message: string }
 );
 

@@ -4,7 +4,7 @@ import { ChatActions } from "./chat-actions";
 import { AppQuestion } from "./app-connections";
 import { ApprovalCard, QuestionCard } from "./chat-decisions";
 import { Dictation } from "./dictation";
-import { memo, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { X, LoaderCircle, Square } from "lucide-react";
 import { type ApiClient, botPath, post, runPath, message } from "@/lib/api";
 import type { Approval, Bot, BotScreen, ChatRun, Run, ReplyQuote, QuestionAnswer } from "@/lib/contracts";
@@ -13,7 +13,7 @@ import { terminalStatuses, useRunEvents } from "@/lib/use-run-events";
 import { BotPortrait, PenIcon } from "./bindu-art";
 import { BotAvatar } from "./bot-avatar";
 import { defaultAvatar } from "@bindu/contracts/avatar";
-import { chatImageLimits as limits, messageParts } from "@bindu/contracts";
+import { chatImageLimits as limits, messageParts, type BotConsultation } from "@bindu/contracts";
 import { ChatMessage, ReplyPreview } from "./chat-message";
 import { messageTime, startsGroup } from "@/lib/message-time";
 import { ImagePreview, PrivateImage } from "./private-image";
@@ -294,6 +294,16 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
   for (const approval of Object.values(overrides ?? {})) if (approvals.get(approval.id)?.status === "pending") approvals.set(approval.id, approval);
   const errors = events.flatMap((event) => event.type === "error" ? [event.message] : []);
   const terminal = terminalStatuses.has(currentStatus);
+  const consultations = new Map<number, BotConsultation>();
+  for (const event of events) if (event.type === "consultation") consultations.set(event.consultation.id, event.consultation);
+  const specialists = [...consultations.values()];
+  const formatBots = (items: BotConsultation[]) => new Intl.ListFormat().format([...new Set(items.map(item => item.botName))]);
+  const sources = specialists.filter(item => item.status === "completed");
+  const pendingSpecialists = specialists.filter(item => item.status === "running");
+  const attribution = specialists.length > 0 && <p className="-mb-2 text-xs text-muted-foreground" data-testid="bot-attribution" aria-live="polite">
+    {sources.length ? `With input from ${formatBots(sources)}` : terminal || !pendingSpecialists.length ? `Asked ${formatBots(specialists)}` : `Asking ${formatBots(pendingSpecialists)}…`}
+  </p>;
+  const lastReply = parts.findLastIndex(part => "text" in part);
   async function stop() {
     setStopping(true);
     try { await api.json<Run>(`${runPath(bot.id, run.id)}/cancel`, post()); }
@@ -318,14 +328,17 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
       </div>}
       {run.prompt && <span>{run.prompt}</span>}
     </ChatMessage>}
-    {parts.map((part, index) => "text" in part ? <ChatMessage sender={bot.name} key={part.eventId} at={part.at ?? run.createdAt}
-      quote={{runId:run.id, eventId:part.eventId, text:part.text}} onReply={onReply}>
-      <MessageResponse streaming={!terminal && index === parts.length - 1}>{part.text}</MessageResponse>
-    </ChatMessage> : part.apps ? <AppQuestion api={api} key={part.id} item={part} answer={answers.get(part.id)}
+    {parts.map((part, index) => "text" in part ? <Fragment key={part.eventId}>
+      {index === lastReply && attribution}
+      <ChatMessage sender={bot.name} at={part.at ?? run.createdAt} quote={{runId:run.id, eventId:part.eventId, text:part.text}} onReply={onReply}>
+        <MessageResponse streaming={!terminal && index === parts.length - 1}>{part.text}</MessageResponse>
+      </ChatMessage>
+    </Fragment> : part.apps ? <AppQuestion api={api} key={part.id} item={part} answer={answers.get(part.id)}
       active={currentStatus === "waiting" && !stopping}
       submit={answer => api.json(`${runPath(bot.id, run.id)}/questions/${encodeURIComponent(part.id)}`, post(answer))} /> : <QuestionCard key={`question-${part.id}`} item={part} answer={answers.get(part.id)}
       active={currentStatus === "waiting" && !stopping}
       submit={answer => api.json(`${runPath(bot.id, run.id)}/questions/${encodeURIComponent(part.id)}`, post(answer))} />)}
+    {lastReply === -1 && attribution}
     {browser?.type === "browser" && <div className="flex flex-wrap items-center gap-2 text-sm">
       <Button variant="outline" size="sm" onClick={() => onScreen({
         session: browser.session,

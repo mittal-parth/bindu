@@ -5,7 +5,7 @@ import Link, { type LinkProps } from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, Pencil } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
-import type { Bot, BotListItem } from "@bindu/contracts";
+import { botConsultationDescriptionMaxLength, type Bot, type BotListItem } from "@bindu/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { signOut } from "@/app/auth/actions";
@@ -171,18 +171,18 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   useEffect(() => listenForShortcuts(handleShortcut), []);
 
   /** Patch just the edited fields and keep the cached last message. */
-  async function updateBot(id: string, changes: Partial<Pick<Bot, "name" | "instructions" | "avatar">>) {
+  async function updateBot(id: string, changes: Partial<Pick<Bot, "name" | "instructions" | "avatar" | "consultation">>) {
     const updated = await api.json<Bot>(botPath(id), patch(changes));
     await queryClient.cancelQueries({queryKey:["bots"]});
     queryClient.setQueryData<BotListItem[]>(["bots"], previous =>
       previous?.map(bot => bot.id === updated.id ? {...bot, ...updated} : bot));
   }
 
-  async function save(name: string, instructions: string, avatar: ChosenAvatar) {
+  async function save(name: string, instructions: string, avatar: ChosenAvatar, consultation: string) {
     if (modal && modal !== "new") {
-      await updateBot(modal.id, {name, instructions, avatar});
+      await updateBot(modal.id, {name, instructions, avatar, consultation});
     } else {
-      const created = await api.json<Bot>("/bots", post({ name, instructions, avatar }));
+      const created = await api.json<Bot>("/bots", post({name, instructions, avatar, consultation}));
       await queryClient.cancelQueries({queryKey:["bots"]});
       queryClient.setQueryData<BotListItem[]>(["bots"], previous =>
         [...(previous ?? []).filter(bot => bot.id !== created.id), created]);
@@ -364,17 +364,18 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   return <QueryClientProvider client={queryClient}>{shell}</QueryClientProvider>;
 }
 
-function BotForm({ existing, botCount, onSave, onClose, onImport }: { existing?: Bot; botCount: number; onSave: (name: string, instructions: string, avatar: ChosenAvatar) => Promise<void>; onClose: () => void; onImport: () => void }) {
+function BotForm({ existing, botCount, onSave, onClose, onImport }: { existing?: Bot; botCount: number; onSave: (name: string, instructions: string, avatar: ChosenAvatar, consultation: string) => Promise<void>; onClose: () => void; onImport: () => void }) {
   const [name, setName] = useState(existing?.name ?? "");
   const [avatar, setAvatar] = useState(() => existing ? existing.avatar ?? defaultAvatar : suggestedAvatar(botCount));
   const [instructions, setInstructions] = useState(existing?.instructions ?? "");
+  const [consultation, setConsultation] = useState(existing?.consultation ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true); setError(undefined);
-    try { await onSave(name.trim(), instructions.trim(), avatar); }
+    try { await onSave(name.trim(), instructions.trim(), avatar, consultation.trim()); }
     catch (cause) { setError(message(cause)); setBusy(false); }
   }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
@@ -384,6 +385,9 @@ function BotForm({ existing, botCount, onSave, onClose, onImport }: { existing?:
         <AvatarPicker avatar={avatar} onChange={setAvatar} disabled={busy} previewSize={96} />
         <label htmlFor="bot-name" className="font-medium">Name</label><Input id="bot-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
         <label htmlFor="bot-instructions" className="font-medium">Instructions <span className="text-muted-foreground font-normal">(optional)</span></label><Textarea id="bot-instructions" value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={20000} placeholder="How should your bot help?" />
+        <label htmlFor="bot-specialty" className="font-medium">Specialty <span className="text-muted-foreground font-normal">(optional)</span></label>
+        <Input id="bot-specialty" value={consultation} onChange={event => setConsultation(event.target.value)} maxLength={botConsultationDescriptionMaxLength} placeholder="Check local forecasts" aria-describedby="bot-specialty-help" />
+        <p id="bot-specialty-help" className="text-sm text-muted-foreground">Add a specialty to let your other bots ask this bot for help.</p>
         {error && <p role="alert" className="text-destructive">{error}</p>}
         <Button type="submit" className="mt-2 h-11 rounded-full" disabled={busy || !name.trim()}>{busy ? "Saving…" : existing ? "Save settings" : "Create bot"}</Button>
         {!existing && <p className="text-center text-sm text-muted-foreground"><button type="button" className="underline underline-offset-4 hover:text-foreground" disabled={busy} onClick={onImport}>Import from another assistant</button></p>}

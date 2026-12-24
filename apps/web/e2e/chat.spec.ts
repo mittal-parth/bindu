@@ -71,6 +71,32 @@ test("streams and reconnects without duplicates; persists by bot and account", a
   await second.close();
 });
 
+test("specialist attribution appears immediately above the reply", async ({page}) => {
+  await signIn(page);
+  await createBot(page, "Trip Planner");
+  await page.route("**/api/bindu/bots/*/runs/*/events?cursor=*", async route => {
+    const runId = new URL(route.request().url()).pathname.split("/").at(-2)!;
+    const at = new Date().toISOString();
+    const responses = [
+      {type: "consultation", consultation: {id: 1, botId: "weather", botName: "Weather Planner", status: "completed"}},
+      {type: "consultation", consultation: {id: 2, botId: "transit", botName: "Transit Planner", status: "completed"}},
+      {type: "text", text: "Pack a raincoat and take the bus."},
+      {type: "status", status: "completed"},
+    ];
+    await route.fulfill({status: 200, contentType: "text/event-stream", body: responses.map((event, index) =>
+      `id: ${index + 1}\ndata: ${JSON.stringify({...event, id: index + 1, runId, at})}\n\n`).join("")});
+  });
+  await send(page, "Ask Weather Planner and Transit Planner.");
+  const attribution = page.getByTestId("bot-attribution");
+  await expect(attribution).toHaveText("With input from Weather Planner and Transit Planner");
+  const reply = page.getByTestId("assistant-reply");
+  await expect(reply).toHaveText("Pack a raincoat and take the bus.");
+  const labelBounds = await attribution.boundingBox();
+  const replyBounds = await reply.boundingBox();
+  expect(labelBounds!.y + labelBounds!.height).toBeLessThanOrEqual(replyBounds!.y);
+  await capture(page.getByRole("log"), "bot-consultation.png");
+});
+
 test("sidebar keeps the last message of an unopened bot after reload", async ({page}) => {
   await signIn(page);
   await createBot(page, "Garden");

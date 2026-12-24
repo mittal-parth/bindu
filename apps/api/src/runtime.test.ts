@@ -74,6 +74,43 @@ test("bot avatar presets persist and reject invalid or cross-owner edits", async
   expect(legacy.avatar?.material).toBe("flat");
 });
 
+test("owners can enable and clear a bot specialty", async () => {
+  const bot = await parsed<Bot>(await request("bots", "POST", {name: "Forecasts", consultation: "  Local forecasts  "}));
+  expect(bot.consultation).toBe("Local forecasts");
+  expect((await request(`bots/${bot.id}`, "PATCH", {consultation: "Flights"}, "fixture-bob")).status).toBe(404);
+  expect((await request(`bots/${bot.id}`, "PATCH", {consultation: "x".repeat(301)})).status).toBe(400);
+  await parsed(await request(`bots/${bot.id}`, "PATCH", {consultation: ""}));
+  expect(await parsed<Bot[]>(await request("bots"))).toContainEqual(expect.objectContaining({id: bot.id, consultation: ""}));
+});
+
+test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults two named specialists and records their results", async () => {
+  vi.stubEnv("BINDU_MODEL_PROVIDER", "sarvam");
+  vi.stubEnv("BINDU_BOT_CONCURRENCY", "2");
+  try {
+    const weather = await parsed<Bot>(await request("bots", "POST", {
+      name: "Weather Planner", consultation: "Current weather and forecasts", instructions: "Use public web search to verify current forecasts and include a link.",
+    }));
+    const transit = await parsed<Bot>(await request("bots", "POST", {name: "Transit Planner", consultation: "Local transportation"}));
+    const planner = await parsed<Bot>(await request("bots", "POST", {name: "Trip Planner"}));
+    const path = `bots/${planner.id}/runs`;
+    const run = await parsed<Run>(await request(path, "POST", {prompt: "Ask Weather Planner for a sourced forecast for Lisbon, Portugal, tomorrow and ask Transit Planner how to get from Lisbon airport to the city center. Ask them at the same time and combine the answers."}));
+    const all = await events(await request(`${path}/${run.id}/events`));
+    expect(all.at(-1)).toMatchObject({type: "status", status: "completed"});
+    for (const bot of [weather, transit]) {
+      expect(all).toContainEqual(expect.objectContaining({type: "consultation", consultation: expect.objectContaining({botId: bot.id, status: "completed"})}));
+      expect(await parsed(await request(`bots/${bot.id}/history`))).toMatchObject({runs: []});
+    }
+    const reply = all.filter(event => event.type === "text").map(event => event.text).join("");
+    expect(reply).toMatch(/https?:\/\//);
+    expect(reply).toMatch(/metro|bus|subway|train/i);
+    expect(await parsed<PlanUsage>(await request("usage"))).toMatchObject({bots: [expect.objectContaining({id: planner.id})]});
+    const followUp = await parsed<Run>(await request(path, "POST", {prompt: "I'm also planning to spend tomorrow outdoors in Porto, Portugal. Given the actual forecast for Porto, what should I pack?"}));
+    const automatic = await events(await request(`${path}/${followUp.id}/events`));
+    expect(automatic.at(-1)).toMatchObject({type: "status", status: "completed"});
+    expect(automatic).toContainEqual(expect.objectContaining({type: "consultation", consultation: expect.objectContaining({botId: weather.id, status: "completed"})}));
+  } finally { vi.unstubAllEnvs(); }
+}, 150_000);
+
 test("native actor persists streamed events after HTTP acknowledgment and isolates users", async () => {
   const bot = await parsed<Bot>(await request("bots","POST",{name:"Integration",instructions:""}));
   const path = `bots/${bot.id}/runs`;
