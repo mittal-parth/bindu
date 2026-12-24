@@ -1158,6 +1158,31 @@ test("profile settings show rolling usage on desktop and mobile", async ({page})
   }
 });
 
+test("a bot waiting for input leaves the other chat responsive when switching", async ({ page }) => {
+  await signIn(page);
+  await createBot(page, "Parallel writer");
+  const writerUrl = page.url();
+  await createBot(page, "Parallel researcher");
+  const researcherUrl = page.url();
+  const prompt = "Should I continue checking the sources?";
+  await send(page, "/ask " + prompt);
+  const question = page.getByRole("form", {name: "Answer question"});
+  await expect(question.getByText(prompt)).toBeVisible();
+
+  const nav = page.getByRole("navigation", {name: "Bots"});
+  await nav.getByRole("link", {name: "Parallel writer", exact: true}).click();
+  await expect(page).toHaveURL(writerUrl);
+  await expect(page.getByRole("heading", {name: "Parallel writer", exact: true})).toBeVisible();
+  await send(page, "Draft a quick hello");
+  await expect(page.getByTestId("assistant-reply")).toHaveText("I received your message: Draft a quick hello");
+
+  await nav.getByRole("link", {name: /^Parallel researcher/}).click();
+  await expect(page).toHaveURL(researcherUrl);
+  await expect(question.getByText(prompt)).toBeVisible();
+  await question.getByRole("button", {name: "Yes", exact: true}).click();
+  await expect(page.getByTestId("assistant-reply")).toHaveText("You chose Yes");
+});
+
 test("answer a pending question after reload and keep the response in the same turn", async ({ page }) => {
   await signIn(page);
   await createBot(page, "Questions");

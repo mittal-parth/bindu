@@ -58,6 +58,15 @@ Pass `search`, `browser`, `fallback` or a case ID to run a subset. The search-on
 subset needs Sarvam and Tavily credentials. Set `BINDU_TEST_ENGINE_PORT` to a
 free local port when the default port is already in use.
 
+The runtime integration suite holds one bot's Tavily response while a second
+bot under the same account completes. The fixture cases cover a normal reply
+and a second web search. A follow-up in the first chat stays queued until its
+search finishes. Run the live version from `apps/api` with local credentials:
+
+```sh
+NODE_USE_ENV_PROXY=1 BINDU_SMOKE_SEARCH_CONCURRENCY=1 node --env-file=../../.env node_modules/vitest/vitest.mjs run src/runtime.test.ts -t 'waits on live web search'
+```
+
 ## Local verification on December 24, 2026
 
 All 13 cases met their routing, answer and approval checks with live Sarvam,

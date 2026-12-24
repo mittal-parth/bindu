@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { createClient } from "rivetkit/client";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai";
 import * as metering from "./usage.js";
 import * as pi from "./pi.js";
+import * as sarvam from "./sarvam.js";
 import { registry } from "./actor.js";
 import { createHandler } from "./http.js";
 import type { Bot, ChatPage, Run, ReplyTarget, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
@@ -58,6 +60,95 @@ const events = async (response: Response) => {
   return (await response.text()).split("\n").filter(line=>line.startsWith("data: ")).map(line=>JSON.parse(line.slice(6)) as RunEvent);
 };
 const replyText = (record: RunEvent[]) => record.filter(event => event.type === "text").map(event => event.text).join("");
+
+/** Hold the search tool open while both bots' replies are read through the chat API. */
+async function checkSearchConcurrency(live: boolean, peerUsesSearch = false) {
+  const searchPrompt = "Search the public web for the official SQLite documentation link.";
+  const independentReply = "INDEPENDENT-REPLY";
+  let markStarted!: () => void;
+  let releaseSearch!: () => void;
+  const searchStarted = new Promise<void>(resolve => { markStarted = resolve; });
+  const searchReleased = new Promise<void>(resolve => { releaseSearch = resolve; });
+  const fetchLive = globalThis.fetch;
+  let searchRequests = 0;
+  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (input !== "https://api.tavily.com/search") return fetchLive(input, init);
+    const hold = ++searchRequests === 1;
+    const response = live ? await fetchLive(input, init) : Response.json({results: []});
+    if (!hold) return response;
+    // Buffer the completed provider response so the deliberate pause only
+    // holds up this tool, even after the provider request's deadline passes.
+    const body = await response.text();
+    markStarted();
+    await searchReleased;
+    return new Response(body, {status: response.status, headers: response.headers});
+  });
+  vi.stubEnv("BINDU_MODEL_PROVIDER", "sarvam");
+  vi.stubEnv("BINDU_BROWSER_PROVIDER", "local");
+  vi.stubEnv("BINDU_TOOL_PROVIDER", "fixture");
+  vi.stubEnv("BINDU_WEEKLY_TOKEN_LIMIT", "unlimited");
+  if (!live) vi.stubEnv("TAVILY_API_KEY", "fixture");
+  const faux = fauxProvider({provider: sarvam.flash.provider, models: [{id: sarvam.flash.modelId}]});
+  const models = createModels();
+  models.setProvider(faux.provider);
+  using _provider = live ? undefined : vi.spyOn(sarvam, "sarvamModels").mockReturnValue(models);
+  const finish: FauxResponseFactory = context => {
+    const user = context.messages.filter(message => message.role === "user").at(-1);
+    return fauxAssistantMessage(user?.content === searchPrompt ? "Search complete." : independentReply);
+  };
+  const search = (query: string) =>
+    fauxAssistantMessage(fauxToolCall("web_search", {query}), {stopReason: "toolUse"});
+  faux.setResponses([
+    search("SQLite documentation"),
+    ...(peerUsesSearch ? [search("PostgreSQL documentation")] : []),
+    finish, finish, finish,
+  ]);
+  try {
+    const first = await parsed<Bot>(await request("bots", "POST", {name: "Search concurrency"}));
+    const second = await parsed<Bot>(await request("bots", "POST", {name: "Independent chat"}));
+    const start = (bot: Bot, prompt: string) => request(`bots/${bot.id}/runs`, "POST", {prompt}).then(parsed<Run>);
+    const searching = await start(first, searchPrompt);
+    const eventPath = (run: Run) => `bots/${run.botId}/runs/${run.id}/events`;
+    const firstStream = request(eventPath(searching)).then(events);
+    await Promise.race([searchStarted, wait(live ? 20_000 : 3_000, undefined, {ref: false}).then(() => {
+      throw new Error("The first bot did not reach web search.");
+    })]);
+    const followUp = await start(first, "Continue after the search");
+    const independent = await start(second, peerUsesSearch
+      ? "Search for PostgreSQL documentation."
+      : `Reply with exactly "${independentReply}" without using any tools.`);
+    const secondStream = request(eventPath(independent)).then(events);
+    const actor = client.owner.getOrCreate(["fixture-alice"]);
+    await expect.poll(async () => (await actor.events(second.id, independent.id, 0))?.run.status,
+      {timeout: live ? 15_000 : 2_500}).toBe("completed");
+    expect(replyText(await secondStream)).toContain(independentReply);
+    expect(searchRequests).toBe(peerUsesSearch ? 2 : 1);
+    expect((await actor.events(first.id, searching.id, 0))?.run.status).toBe("running");
+    expect((await actor.events(first.id, followUp.id, 0))?.run.status).toBe("queued");
+    releaseSearch();
+    const searched = await firstStream;
+    expect(searched.at(-1)).toMatchObject({type: "status", status: "completed"});
+    expect(replyText(searched)).toMatch(live ? /https?:\/\/(?:www\.)?sqlite\.org/i : /Search complete\./);
+    await expect.poll(async () => (await actor.events(first.id, followUp.id, 0))?.run.status,
+      {timeout: live ? 15_000 : 2_500}).toBe("completed");
+  } finally {
+    releaseSearch();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+}
+
+test("a second bot can stream a reply while the first bot is waiting on web search",
+  () => checkSearchConcurrency(false), 12_000);
+
+test("two bots can search concurrently for the same user",
+  () => checkSearchConcurrency(false, true), 12_000);
+
+test.runIf(process.env.BINDU_SMOKE_SEARCH_CONCURRENCY === "1")(
+  "a second bot can stream a reply while the first bot waits on live web search", async () => {
+    expect(process.env.SARVAM_API_KEY && process.env.TAVILY_API_KEY).toBeTruthy();
+    await checkSearchConcurrency(true);
+  }, 90_000);
 
 test("bot avatar presets persist and reject invalid or cross-owner edits", async () => {
   const avatar = {shape:"cat",color:"#ec4899",material:"fluffy"};
