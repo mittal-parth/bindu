@@ -1596,3 +1596,73 @@ test("settings and import fit small screens and keep actions in reach", async ({
     await expect(settings).toBeHidden();
   }
 });
+
+test("mobile chat options rename only the active bot and find matches across history pages", async ({page}) => {
+  await page.setViewportSize({width:375,height:800});
+  await signIn(page);
+  await createBot(page, "Trip notes");
+  const id = page.url().split("/").at(-1);
+  const turn = (index: number, prompt: string, text: string) => ({
+    id: String(index), botId: id, prompt, status:"completed", createdAt:new Date(index).toISOString(),
+    events:[{id:index+1, runId:String(index), type:"text", text}],
+  });
+  await page.route(`**/bots/${id}/history*`, route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("after")) return route.fulfill({json:{runs:[]}});
+    if (params.has("before")) return route.fulfill({json:{runs:[turn(0, "Remember Kyoto", "The **Gion** district.")] }});
+    return route.fulfill({json:{before:"1", runs:[
+      ...Array.from({length:8}, (_,i) => turn(i+1, "Day " + (i+1), "Review the itinerary.")),
+      turn(9, "How far is the station?", "About ten minutes from **Kyoto** station."),
+    ]}});
+  });
+  await page.reload();
+  const chat = page.getByRole("region", {name:"Chat with Trip notes"});
+  await expect(chat).toBeVisible();
+  const draft = page.getByRole("textbox", {name:"Message"});
+  await draft.fill("Keep my draft");
+  const options = page.getByRole("button", {name:"Chat options"});
+  await options.click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Rename bot","Find in chat"]);
+  await capture(page, "chat-options.png");
+  await page.getByRole("menuitem", {name:"Rename bot"}).click();
+  const rename = page.getByRole("dialog", {name:"Rename bot"});
+  await expect(rename.getByRole("button", {name:"Rename"})).toBeDisabled();
+  await rename.getByLabel("Bot name").fill("Japan trip");
+  await capture(page, "chat-rename.png");
+  const patchRequest = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith("/bots/" + id));
+  await rename.getByRole("button", {name:"Rename"}).click();
+  expect((await patchRequest).postDataJSON()).toEqual({name:"Japan trip"});
+  await expect(page.getByRole("heading", {name:"Japan trip"})).toBeVisible();
+  await options.click();
+  await page.getByRole("menuitem", {name:"Find in chat"}).click();
+  const field = page.getByRole("searchbox", {name:"Find in chat"});
+  await expect(field).toBeFocused();
+  await field.fill("kyoto");
+  const count = page.getByRole("search").getByRole("status");
+  await expect(count).toHaveText("1/2");
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get("chat-current")?.size)).toBe(1);
+  await capture(page, "chat-find.png");
+  await page.getByRole("button", {name:"Previous match"}).click();
+  await expect(count).toHaveText("2/2");
+  await expect(page.getByText("Remember Kyoto")).toBeInViewport();
+  await page.getByRole("button", {name:"Next match"}).click();
+  await expect(count).toHaveText("1/2");
+  await field.fill("the gion");
+  await expect(count).toHaveText("1/1");
+  await field.fill("[absent]");
+  await expect(count).toHaveText("No matches");
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(draft).toHaveValue("Keep my draft");
+  await page.setViewportSize({width:1280,height:800});
+  await expect(options).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(field).toBeFocused();
+  await field.fill("Kyoto");
+  await expect(count).toHaveText("1/2");
+  await field.press("Enter");
+  await expect(count).toHaveText("2/2");
+  await page.getByRole("button", {name:"Close find"}).click();
+  await expect(draft).toHaveValue("Keep my draft");
+  expect(await page.evaluate(() => CSS.highlights.has("chat-find"))).toBe(false);
+});

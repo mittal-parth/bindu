@@ -9,7 +9,7 @@ export type Combo = { key: string; mod?: boolean; shift?: boolean; alt?: boolean
 
 export type ShortcutId =
   | "search" | "newBot" | "newBotAlt" | "focusInput" | "previousBot" | "nextBot"
-  | "copyReply" | "attach" | "schedules" | "theme" | "settings" | "help";
+  | "find" | "copyReply" | "attach" | "schedules" | "theme" | "settings" | "help";
 
 export type Shortcut = { id: ShortcutId; label: string; group: "General" | "Chat"; combo: Combo };
 
@@ -23,6 +23,7 @@ export const shortcuts: Shortcut[] = [
   { id: "theme", label: "Switch theme", group: "General", combo: { key: "l", mod: true, shift: true } },
   { id: "settings", label: "Open settings", group: "General", combo: { key: ",", mod: true } },
   { id: "help", label: "Show keyboard shortcuts", group: "General", combo: { key: "/", mod: true } },
+  { id: "find", label: "Find in chat", group: "Chat", combo: { key: "f", mod: true } },
   { id: "focusInput", label: "Focus message box", group: "Chat", combo: { key: "Escape", shift: true } },
   { id: "attach", label: "Attach images", group: "Chat", combo: { key: "u", mod: true } },
   { id: "copyReply", label: "Copy last reply", group: "Chat", combo: { key: "c", mod: true, shift: true } },

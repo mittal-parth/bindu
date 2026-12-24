@@ -170,12 +170,17 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   }, id, event));
   useEffect(() => listenForShortcuts(handleShortcut), []);
 
+  /** Patch just the edited fields and keep the cached last message. */
+  async function updateBot(id: string, changes: Partial<Pick<Bot, "name" | "instructions" | "avatar">>) {
+    const updated = await api.json<Bot>(botPath(id), patch(changes));
+    await queryClient.cancelQueries({queryKey:["bots"]});
+    queryClient.setQueryData<BotListItem[]>(["bots"], previous =>
+      previous?.map(bot => bot.id === updated.id ? {...bot, ...updated} : bot));
+  }
+
   async function save(name: string, instructions: string, avatar: ChosenAvatar) {
     if (modal && modal !== "new") {
-      const updated = await api.json<Bot>(botPath(modal.id), patch({ name, instructions, avatar }));
-      await queryClient.cancelQueries({queryKey:["bots"]});
-      queryClient.setQueryData<BotListItem[]>(["bots"], previous =>
-        previous?.map(bot => bot.id === updated.id ? {...bot, ...updated} : bot));
+      await updateBot(modal.id, {name, instructions, avatar});
     } else {
       const created = await api.json<Bot>("/bots", post({ name, instructions, avatar }));
       await queryClient.cancelQueries({queryKey:["bots"]});
@@ -335,7 +340,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
       {error ? <p role="alert" className="px-5 py-3 text-sm text-destructive">{error}</p> : null}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {active ? <Chat header={header} key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"}
-            showDetails={schedules} onCloseDetails={() => showDetails(false)} /> :
+            onRename={name => updateBot(active.id, {name})} showDetails={schedules} onCloseDetails={() => showDetails(false)} /> :
           <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-20 text-center">
             {header}
             <EmptyInboxArt />

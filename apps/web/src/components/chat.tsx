@@ -1,5 +1,6 @@
 "use client";
 /** A durable run ID is created before subscription. Navigating away never cancels the run. */
+import { ChatActions } from "./chat-actions";
 import { AppQuestion } from "./app-connections";
 import { ApprovalCard, QuestionCard } from "./chat-decisions";
 import { Dictation } from "./dictation";
@@ -26,7 +27,7 @@ import { Conversation, ConversationContent, ConversationEmptyState, Conversation
 import { Message, MessageContent, MessageResponse } from "./ai-elements/message";
 import { ariaKeys, comboFor, formatCombo, modalOpen, listenForShortcuts, runShortcut, useApple, useRequireModifier, useSpellCheck, type ShortcutId } from "@/lib/shortcuts";
 
-export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }: { header: ReactNode; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void }) {
+export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails, onRename }: { header: ReactNode; onRename(name: string): Promise<void>; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void }) {
   const chat = useRef<HTMLElement>(null);
   const [sendingAt, setSendingAt] = useState<string>();
   const pending = !!sendingAt;
@@ -129,7 +130,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
     onDrop={event => {
       if (event.dataTransfer.files.length) { event.preventDefault(); attach(event.dataTransfer.files); }
     }} aria-label={`Chat with ${bot.name}`} className={`relative flex min-w-0 flex-1 flex-col ${showDetails ? "max-md:invisible" : ""}`}>
-    {header}
+    <ChatActions name={bot.name} chat={chat} history={history} onRename={onRename}>{header}</ChatActions>
     <Conversation className="min-h-0">
       {runs === undefined && !pending ? (
         !error && !history.error && <p className="chat-loading pt-20 text-center text-sm text-muted-foreground">Loading conversation…</p>
