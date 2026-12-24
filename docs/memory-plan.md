@@ -117,7 +117,7 @@ The fixture engine handles `/remember <text>` and `/forget <text>` and calls the
 
 ## Later (not in version 1)
 
-- **Import from other assistants.** Grok Bot import is built (Profile → Import from Grok): each Grok Bot exports its own setup as JSON, and the user reviews bots, paused schedules and memory lines before anything is created. The same paste-and-review flow could take facts from ChatGPT, Claude and Gemini.
+- **Import from other assistants.** Profile → Settings → Bots → Import accepts a single assistant reply containing a roster, schedules, shared facts or any available subset. Users can exclude bot notes and shared facts together. Bindu validates each fact, skips duplicates and reports the totals.
 - A memory switch per bot, and a history with undo stored under `memory/history/`.
 - A nightly tidy-up that merges duplicates and moves stale lines to `memory/archive.md`.
 - Search across past chats. A bot's transcript already lives in Pi storage, so this would be a read-only tool over that storage.

@@ -24,7 +24,7 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "./ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "./ai-elements/message";
-import { ariaKeys, comboFor, formatCombo, modalOpen, listenForShortcuts, runShortcut, useApple, type ShortcutId } from "@/lib/shortcuts";
+import { ariaKeys, comboFor, formatCombo, modalOpen, listenForShortcuts, runShortcut, useApple, useRequireModifier, useSpellCheck, type ShortcutId } from "@/lib/shortcuts";
 
 export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }: { header: ReactNode; api: ApiClient; bot: Bot; fixture: boolean; showDetails: boolean; onCloseDetails: () => void }) {
   const chat = useRef<HTMLElement>(null);
@@ -65,6 +65,8 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
     });
   }, [prompt]);
   const apple = useApple();
+  const required = useRequireModifier();
+  const spelling = useSpellCheck();
   const [notice, setNotice] = useState<string>();
   useEffect(() => {
     if (!notice) return;
@@ -188,15 +190,14 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
             void trigger("selection");
             picker.current?.click();
           }}><PenIcon name="plus" className="size-5" /></Button>}
-        <Textarea rows={1} ref={promptRef} readOnly={pending || dictating} onPaste={event => {
+        <Textarea rows={1} spellCheck={spelling} ref={promptRef} readOnly={pending || dictating} onPaste={event => {
           if (event.clipboardData.files.length) { event.preventDefault(); attach(event.clipboardData.files); }
         }} aria-label="Message" aria-keyshortcuts="Shift+Escape" maxLength={20000} placeholder={`Ask ${bot.name}…`} enterKeyHint="enter" value={pending ? "" : prompt} onChange={(event) => setPrompt(event.target.value)} className={`max-h-48 min-h-11 min-w-0 resize-none px-1 md:px-1.5 py-2.5 leading-6 md:text-base border-none bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent ${dictating ? (prompt ? "w-full" : "hidden") : "flex-1"}`} onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape" && reply) selectReply();
-          // Enter sends and Shift+Enter adds a line, as in ChatGPT and Claude. Touch keyboards keep
-          // Enter for new lines; ⌘/Ctrl+Enter sends everywhere.
+          // Touch keyboards always keep bare Enter for new lines.
           const mod = event.metaKey || event.ctrlKey;
-          if (event.key === "Enter" && !event.shiftKey && !event.altKey && (mod || !window.matchMedia("(pointer: coarse) and (hover: none)").matches)) {
+          if (event.key === "Enter" && !event.shiftKey && !event.altKey && (mod || (!required && !window.matchMedia("(pointer: coarse) and (hover: none)").matches))) {
             event.preventDefault();
             void send();
           }
@@ -209,7 +210,7 @@ export function Chat({ header, api, bot, fixture, showDetails, onCloseDetails }:
               setError(undefined);
               setDictating(true);
             }}><PenIcon name="mic" className="size-5" /></Button>}
-        <Button aria-label="Send message" title="Send (Enter)" aria-keyshortcuts="Enter" type="button" onClick={send} size="icon-lg" className="size-11 rounded-full border-4" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
+        <Button aria-label="Send message" title={required ? `Send (${formatCombo({key:"Enter", mod:true}, apple)})` : "Send (Enter)"} aria-keyshortcuts={required ? "Meta+Enter Control+Enter" : "Enter Meta+Enter Control+Enter"} type="button" onClick={send} size="icon-lg" className="size-11 rounded-full border-4" disabled={dictating || pending || (!prompt.trim() && !files.length)}>{pending ? <LoaderCircle className="animate-spin" /> : <PenIcon name="send" className="size-5" />}</Button>
       </form>
     </div>
   </section>

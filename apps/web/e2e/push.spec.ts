@@ -12,7 +12,7 @@ async function notifications(page: Page) {
   await page.getByRole("button", { name:"Profile" }).click();
   await expect(page.getByRole("menuitem", { name:"Notifications" })).toHaveCount(0);
   await page.getByRole("menuitem", { name:"Settings" }).click();
-  await page.getByRole("dialog", {name:"Settings"}).getByRole("tab", {name:"Notifications"}).click();
+  await page.getByRole("dialog", {name:"Settings"}).getByRole(page.viewportSize()!.width < 768 ? "button" : "tab", {name:"Notifications"}).click();
 }
 
 test("install manifest, offline fallback and push display in Chromium", async ({ page, context, request }) => {

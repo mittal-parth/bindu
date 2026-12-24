@@ -25,17 +25,7 @@ import {
   type BotAvatar,
 } from "@bindu/contracts/avatar";
 
-/** Alternate silhouettes and hues so a new bot stands out before any customization. */
-export function suggestedAvatar(index: number): BotAvatar {
-  const suggestions = [
-    ["marigold", "Blue"], ["summit", "Purple"], ["mango", "Orange"],
-    ["cat", "Pink"], ["book", "Teal"], ["star", "Amber"],
-    ["ghost", "Green"], ["cloud", "Blue"], ["rocket", "Red"],
-  ] as const;
-  const [shape, hue] = suggestions[index % suggestions.length];
-  const color = avatarColors.find((swatch) => swatch.name === hue)!;
-  return { shape, color: color.value, material: "flat" };
-}
+export { suggestedAvatar } from "@bindu/contracts/avatar";
 
 const materials = { flat: "flat", fluffy, glass } as const;
 

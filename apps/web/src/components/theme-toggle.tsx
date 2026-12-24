@@ -26,7 +26,7 @@ import {
   type ThemeChoice,
 } from "@/lib/theme";
 import { PenIcon } from "./bindu-art";
-import { MoonIcon, SunIcon } from "lucide-react";
+import { ChevronDown, MoonIcon, SunIcon } from "lucide-react";
 import { useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
 
 /** The words shown for each choice. */
@@ -61,7 +61,8 @@ function ThemeIcon({ choice }: { choice: ThemeChoice }): ReactNode {
   }
 }
 
-export function ThemeToggle({ className }: { className?: string }) {
+/** Follow system changes even while the settings dialog is closed. */
+export function useThemeSync(enabled = true) {
   const choice = useSyncExternalStore(
     subscribeToTheme,
     readStoredThemeChoice,
@@ -69,6 +70,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   );
 
   useLayoutEffect(() => {
+    if (!enabled) return;
     const stored = readStoredThemeChoice();
     applyTheme(stored);
     if (stored !== "system") return;
@@ -76,7 +78,12 @@ export function ThemeToggle({ className }: { className?: string }) {
     const followSystem = () => applyTheme("system");
     media.addEventListener("change", followSystem);
     return () => media.removeEventListener("change", followSystem);
-  }, [choice]);
+  }, [choice, enabled]);
+  return choice;
+}
+
+export function ThemeToggle({ className, labelled }: { className?: string; labelled?: boolean }) {
+  const choice = useThemeSync(!labelled);
 
   function select(next: string) {
     switch (next) {
@@ -95,12 +102,13 @@ export function ThemeToggle({ className }: { className?: string }) {
       <DropdownMenuTrigger asChild>
         <Button
           aria-label={`Appearance: ${themeLabel(choice)}`}
-          className={cn("size-11 rounded-full sm:size-10 sm:border-border sm:bg-card", className)}
-          size="icon-lg"
+          className={cn(labelled ? "h-10 rounded-xl border-border bg-background px-3" : "size-11 rounded-full sm:size-10 sm:border-border sm:bg-card", className)}
+          size={labelled ? "default" : "icon-lg"}
           type="button"
           variant="ghost"
         >
           <ThemeIcon choice={choice} />
+          {labelled && <>{themeLabel(choice)}<ChevronDown /></>}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44 rounded-2xl p-2" sideOffset={8}>
@@ -118,10 +126,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   );
 }
 
-/**
- * The bar at the top of the chat and of the page shown when the daemon is down.
- * Both screens change the theme from here.
- */
+/** Appearance stays available outside the authenticated chat. */
 export function AppHeader({ title }: { title: string }) {
   return (
     <header className="mx-auto flex w-full max-w-3xl items-center gap-3 px-4 py-3">

@@ -7,9 +7,9 @@ import { actor, setup } from "rivetkit";
 import { db, type RawAccess } from "rivetkit/db";
 import { connectionQuestion } from "./app-tools.js";
 import type { ManagedApp, QuestionAnswer, Bot, BotListItem, BrowserSession, Artifact, ChatCursor, ReplyTarget } from "../../../packages/contracts/src/index.js";
-import { avatarColors, defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
-import type { GrokImportPreview, GrokImportResult, GrokImportSelection } from "@bindu/contracts/grok";
-import { GrokImportError, grokPreview } from "./grok-import.js";
+import { suggestedAvatar, defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
+import type { AssistantImportInput, AssistantImportResult } from "@bindu/contracts/grok";
+import { AssistantImportError, importLimits, planAssistantImport } from "./grok-import.js";
 import { answerQuestion, pendingQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, botPreviews, newOwnerState, readHistory, readEvents, resolveReply, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
@@ -190,35 +190,60 @@ export const owner = actor({
       track("bot_created");
       return bot;
     },
-    /** Parse pasted Grok Bot replies. Problems come back as a message for the user, not a thrown error. */
-    grokPreview: async (c, text: string, timezone?: string): Promise<GrokImportPreview | {error: string}> => {
-      try { return grokPreview(text, {bots: c.state.bots, memory: (await readMemory(c.kv)).text}, timezone); }
-      catch (error) { if (error instanceof GrokImportError) return {error: error.message}; throw error; }
-    },
-    /** Apply a preview the user approved. Schedules arrive paused so nothing runs until the user resumes it. */
-    importGrok: async (c, selection: GrokImportSelection): Promise<GrokImportResult> => {
-      const notes: string[] = [];
-      let schedules = 0;
-      for (const input of selection.bots) {
-        // Vary colors so several imported bots are easy to tell apart in the sidebar.
-        const color = avatarColors[c.state.bots.length % avatarColors.length].value;
-        const bot: Bot = { id: randomUUID(), name: input.name, instructions: input.instructions, avatar: { ...defaultAvatar, color }, createdAt: new Date().toISOString() };
+    /** Resolve duplicates against the current roster and isolate failures to individual items. */
+    importAssistant: async (c, input: AssistantImportInput): Promise<AssistantImportResult | {error: string}> => {
+      const notes = new Set<string>();
+      const memoryText = input.includeMemory ? await readMemory(c.kv).then(snapshot => snapshot.text).catch(() => "") : "";
+      let plan;
+      try {
+        plan = planAssistantImport(input.text, {bots: c.state.bots, memory: memoryText}, input.timezone, input.includeMemory);
+      } catch (error) {
+        if (error instanceof AssistantImportError) return {error: error.message};
+        throw error;
+      }
+      const {skipped} = plan;
+      if (plan.broken) notes.add("Part of the reply was unreadable. Paste that part again to retry.");
+      if (skipped.bots) notes.add(`Some bots had missing or ambiguous names or exceeded the ${importLimits.bots}-bot import limit.`);
+      if (skipped.schedules) notes.add("Some schedules were missing details, repeated or unsupported.");
+      if (skipped.memory) notes.add("Some memories couldn’t be saved. Use short facts and preferences.");
+      let bots = 0, schedules = 0, paused = 0, memory = 0;
+      for (const entry of plan.bots) {
+        if (entry.duplicate) {
+          skipped.bots++;
+          skipped.schedules += entry.schedules.length;
+          notes.add("Bots already in Bindu and their schedules were left unchanged.");
+          continue;
+        }
+        for (const note of entry.notes) notes.add(note);
+        const bot: Bot = { id: randomUUID(), name: entry.name, instructions: entry.instructions,
+          avatar: suggestedAvatar(c.state.bots.length), createdAt: new Date().toISOString() };
         c.state.bots.push(bot);
         c.state.botEngines[bot.id] = configuredEngine();
         track("bot_created");
-        for (const schedule of input.schedules) {
-          await createSchedule(c, bot.id, {prompt: schedule.prompt, cron: schedule.cron, timezone: schedule.timezone, enabled: false});
-          schedules++;
+        bots++;
+        for (const {prompt, cron, timezone, enabled} of entry.schedules) {
+          try {
+            await createSchedule(c, bot.id, {prompt, cron, timezone, enabled});
+            schedules++;
+            if (!enabled) paused++;
+          } catch {
+            skipped.schedules++;
+            notes.add("Some schedules couldn’t be registered. Ask the bot to set them up again.");
+          }
         }
       }
-      let memory = 0;
-      for (const line of selection.memory) {
-        const result = await updateMemory(c.kv, [{action: "add", text: line}], "from Grok");
-        if (result.ok) memory += result.changes.length;
-        else if (!notes.includes(result.error)) notes.push(result.error);
+      for (const line of plan.memory) {
+        try {
+          const result = await updateMemory(c.kv, [{action: "add", text: line}], "imported");
+          if (result.ok) memory += result.changes.length;
+          else { skipped.memory++; notes.add(result.error); }
+        } catch {
+          skipped.memory++;
+          notes.add("Some memories couldn’t be saved. Try importing them again.");
+        }
       }
       await c.saveState({immediate: true});
-      return {bots: selection.bots.length, schedules, memory, notes};
+      return {bots, schedules, paused, memory, skipped, notes: [...notes]};
     },
     updateBot: (c, id: string, input: Partial<Pick<Bot, "name" | "instructions" | "avatar">>) => {
       const bot = c.state.bots.find((item) => item.id === id);

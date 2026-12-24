@@ -1,20 +1,16 @@
-/** Moving from Grok Bot. Grok Bot has no export button, so each Grok Bot writes its own setup as JSON
- * when the user sends it this prompt. The shape matches the `grok-bot-export` format other tools read,
- * so one export works in either place.
- */
-
-export const grokExportFormat = "grok-bot-export";
+/** One paste can contain the whole roster, a partial export or just shared memories. */
+export const assistantExportFormat = "assistant-export";
 
 const shape = `{
-  "format": "${grokExportFormat}",
+  "format": "${assistantExportFormat}",
   "version": 1,
+  "user_facts": ["facts about me and my preferences, one per string"],
   "bots": [
     {
-      "name": "your name",
-      "title": "your label or job title, or empty",
-      "instructions": "your full role, job description and lasting rules, verbatim where you can",
+      "name": "bot name",
+      "title": "bot label or job title, or empty",
+      "instructions": "the role, job description and lasting rules I gave this bot",
       "memories": ["each thing you remember about the work, one string per fact"],
-      "user_facts": ["each fact you know about me (name, time zone, preferences), one per string"],
       "handover": "a short note on each ongoing piece of work: where it stands, next steps and open questions. Plain text, under 60 lines",
       "skills": [
         {"name": "skill name", "description": "when to use it", "instructions": "the complete skill text, verbatim"}
@@ -32,29 +28,38 @@ const shape = `{
   ]
 }`;
 
-/** Sent to each Grok Bot. Its reply is pasted back into Bindu. */
-export const grokExportPrompt = `I'm moving to another assistant and need a complete, machine-readable copy of your setup. Do not change, pause or delete anything.
+/** Ask once for everything the assistant can access without inventing missing details. */
+export const assistantExportPrompt = `Export all my bots, their schedules and what you remember about me in one reply. Do not run, change, pause or delete anything.
 
-Reply with one JSON document in a single \`\`\`json code block, with exactly this shape:
+Include every assistant or agent you can access, with one entry per bot. If you are my only assistant, return just yourself in the bots list. Use your usual name or "Assistant" if unnamed. Include only user-provided instructions and settings you can share.
+
+If you cannot access some bots or schedules, export whatever you can. If only my memories are available, return user_facts with an empty bots list. Omit unknown values and never guess. Leave out passwords, keys, tokens, cookies, card numbers and sign-ins.
+
+Reply with one JSON code block using this format. Replace the examples with real data. Use empty arrays for missing items.
 
 ${shape}
 
-Rules: include every routine you own (paused ones too) and every skill enabled for you, with full text, not summaries. Write the handover note yourself. If you cannot read something, leave it out and say so after the code block; never guess. Never include passwords, API keys, tokens, cookies or card numbers. Output valid JSON only inside the code block, with no comments.`;
+Include each bot's full instructions, skills and routines, including paused ones. Keep my wording where possible. Only include valid JSON inside the code block.`;
 
-/** A paused schedule the import will create. */
-export type GrokImportSchedule = { name: string; prompt: string; cron: string; timezone: string };
+export type AssistantImportSchedule = { name: string; prompt: string; cron: string; timezone: string; enabled: boolean };
 
 /** One Bindu bot the import will create, already shaped to Bindu's limits. */
-export type GrokImportBot = {
+export type AssistantImportBot = {
   name: string;
   instructions: string;
-  schedules: GrokImportSchedule[];
+  schedules: AssistantImportSchedule[];
   /** Things that will not come over, in words the user can act on. */
   notes: string[];
-  /** A bot with this name and instructions already exists, so it is unselected by default. */
+  /** A bot with this name and instructions already exists, so it will be skipped. */
   duplicate: boolean;
 };
 
-export type GrokImportPreview = { bots: GrokImportBot[]; memory: string[] };
-export type GrokImportSelection = { bots: Pick<GrokImportBot, "name" | "instructions" | "schedules">[]; memory: string[] };
-export type GrokImportResult = { bots: number; schedules: number; memory: number; notes: string[] };
+export type AssistantImportInput = { text: string; timezone?: string; includeMemory: boolean };
+export type AssistantImportResult = {
+  bots: number;
+  schedules: number;
+  paused: number;
+  memory: number;
+  skipped: { bots: number; schedules: number; memory: number };
+  notes: string[];
+};

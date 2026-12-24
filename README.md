@@ -6,7 +6,9 @@ Bindu is an open source Grok Bot / Muse alternative built on [Rivet](https://riv
 
 - Create bots with their own instructions, chat history, and schedules.
 - Share one memory across all your bots. Ask a bot to remember or forget something, and Bindu also notes lasting facts after a chat goes quiet. Review, edit, clear or turn it off in Profile → Settings → Memory.
-- Move from Grok Bot with **Profile → Import from Grok**. Send each Grok Bot the copied message and paste the replies back. Bindu previews and then creates matching bots with their skills and notes in the instructions, routines as paused schedules, and facts about you in shared memory. Event-triggered routines, connected apps and chat history do not come over.
+- Choose the theme, toggle spell check, view keyboard shortcuts or require ⌘ Return (Ctrl+Enter on other keyboards) to send a message in **Profile → Settings → General**. These preferences stay in this browser.
+- Import from another assistant in **Profile → Settings → Bots → Import**. Send the prompt once and paste the full reply. Bindu imports a single assistant or all the bots and schedules it can access, even if some are missing. You can turn off importing bot notes and shared facts. Skills and handover notes become bot instructions. Event triggers, app sign-ins and chat history stay with the original assistant. Existing Grok Bot exports also work.
+- Imported schedules start automatically unless explicitly paused. Turn off matching schedules in the original assistant to avoid duplicate runs. Check the import summary for skipped items and reconnect any apps your bots need.
 - Attach, paste or drop up to 10 JPEG, PNG or WebP images per message (5 MB each). Chat keeps private, resized copies for follow-ups.
 - Read streaming replies with Markdown, including links, lists, tables, and code.
 - Search the public web and get links to sources when Tavily is configured.

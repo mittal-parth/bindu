@@ -1,125 +1,114 @@
 "use client";
-/** Move from Grok Bot: the user sends each Grok Bot a prompt, pastes the replies here, reviews what will be created, then imports. */
-import { useState } from "react";
+/** Bring a whole roster over in one paste and report the outcome by category. */
+import { useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { grokExportPrompt, type GrokImportPreview, type GrokImportResult } from "@bindu/contracts/grok";
+import { assistantExportPrompt, type AssistantImportResult } from "@bindu/contracts/grok";
 import { type ApiClient, message, post } from "@/lib/api";
-import { PenUnderline } from "./bindu-art";
+import { PenIcon, PenUnderline } from "./bindu-art";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Switch } from "./ui/switch";
 import { Textarea } from "./ui/textarea";
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-const checkbox = "mt-0.5 size-4 shrink-0 accent-(--print)";
+function Outcome({result, includeMemory}: {result: AssistantImportResult; includeMemory: boolean}) {
+  const categories = [
+    {key: "bots", label: "Bots", icon: "bots"},
+    {key: "schedules", label: "Schedules", icon: "clock"},
+    {key: "memory", label: "Shared memories", icon: "memory"},
+  ] as const;
+  return <div role="status" className="space-y-4">
+    <p className="font-medium">{result.bots + result.memory + result.schedules ? "Import complete" : "Nothing new to import"}</p>
+    <dl className="divide-y rounded-2xl border bg-muted/45 px-4">
+      {categories.map(({key, label, icon}) => {
+        const skipped = result.skipped[key];
+        const count = result[key];
+        return <div key={key} className="flex min-h-14 items-center justify-between gap-3 py-2">
+          <dt className="flex items-center gap-2"><PenIcon name={icon} className="size-4 shrink-0" />{label}</dt>
+          <dd className="text-right text-sm text-muted-foreground tabular-nums">
+            {key === "memory" && !includeMemory ? "Off" : <>
+              {count ? <strong className="font-medium text-foreground">{count} imported</strong> : !skipped && "None added"}
+              {key === "schedules" && !!result.paused && <span> · {result.paused} paused</span>}
+              {!!skipped && <span>{count ? " · " : ""}{skipped} skipped</span>}
+            </>}
+          </dd>
+        </div>;
+      })}
+    </dl>
+    {result.notes.map(note => <p key={note} className="text-sm text-muted-foreground">{note}</p>)}
+  </div>;
+}
 
-export function GrokImportDialog({api, onImported, onClose}: {api: ApiClient; onImported(): void; onClose(): void}) {
+const step = "inline-grid size-5 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold";
+
+export function AssistantImportDialog({api, onImported, onClose}: {api: ApiClient; onImported(): void; onClose(): void}) {
+  const title = useRef<HTMLHeadingElement>(null);
   const [text, setText] = useState("");
-  const [preview, setPreview] = useState<GrokImportPreview>();
-  const [bots, setBots] = useState<boolean[]>([]);
-  const [memory, setMemory] = useState<boolean[]>([]);
-  const [result, setResult] = useState<GrokImportResult>();
+  const [includeMemory, setIncludeMemory] = useState(true);
+  const [result, setResult] = useState<AssistantImportResult>();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
-  async function run(task: () => Promise<void>) {
+  async function submit() {
     setBusy(true);
     setError(undefined);
-    try { await task(); } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
+    try {
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      setResult(await api.json<AssistantImportResult>("/import/assistant", post({text, timezone, includeMemory})));
+      onImported();
+    } catch (cause) {
+      setError(message(cause));
+    } finally { setBusy(false); }
   }
-  const review = () => run(async () => {
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const next = await api.json<GrokImportPreview>("/import/grok/preview", post({text, timezone}));
-    setPreview(next);
-    setBots(next.bots.map(bot => !bot.duplicate));
-    setMemory(next.memory.map(() => true));
-  });
-  const confirm = () => run(async () => {
-    const chosen = preview!.bots.filter((_, i) => bots[i]).map(({name, instructions, schedules}) => ({name, instructions, schedules}));
-    setResult(await api.json<GrokImportResult>("/import/grok", post({bots: chosen, memory: preview!.memory.filter((_, i) => memory[i])})));
-    onImported();
-  });
+
   async function copy() {
-    await navigator.clipboard.writeText(grokExportPrompt);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setError(undefined);
+    try {
+      await navigator.clipboard.writeText(assistantExportPrompt);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { setError("Couldn’t copy automatically. Select the prompt and copy it manually."); }
   }
 
-  const selected = bots.filter(Boolean).length + memory.filter(Boolean).length;
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto rounded-3xl sm:max-w-lg sm:p-6">
+    <DialogContent onOpenAutoFocus={event => { event.preventDefault(); title.current?.focus(); }} showCloseButton={!busy} className="max-h-[92dvh] grid-cols-1 gap-5 overflow-y-auto rounded-3xl bg-background p-5 sm:max-w-xl sm:p-6 [@media(max-height:700px)]:gap-3 [@media(max-height:700px)]:p-4">
       <DialogHeader className="text-left">
-        <DialogTitle className="mb-1 text-lg">Import from <PenUnderline>Grok</PenUnderline></DialogTitle>
-        <DialogDescription>Bring your Grok Bots over as Bindu bots, with their schedules and what they know about you.</DialogDescription>
+        <DialogTitle ref={title} tabIndex={-1} className="mb-1 pr-6 text-lg leading-tight font-semibold tracking-tight outline-none sm:text-xl">Import from another <PenUnderline>assistant</PenUnderline></DialogTitle>
+        <DialogDescription className={result ? "sr-only" : "[@media(max-height:700px)]:sr-only"}>Bring over bots, schedules and memories.</DialogDescription>
       </DialogHeader>
-
-      {result ? <div className="space-y-4 text-sm" role="status">
-        <p>Imported {plural(result.bots, "bot")}, {plural(result.schedules, "paused schedule")} and {plural(result.memory, "memory")}.</p>
-        {result.schedules > 0 && <p className="text-muted-foreground">Schedules start paused. Resume each one from its bot’s schedule panel when you’re ready.</p>}
-        {result.notes.map(note => <p key={note} className="text-muted-foreground">{note}</p>)}
-        <div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>
-      </div>
-
-      : preview ? <div className="min-w-0 space-y-5 text-sm">
-        <section className="space-y-2">
-          <h3 className="font-medium">Bots</h3>
-          <ul className="space-y-2">
-            {preview.bots.map((bot, i) => <li key={bot.name} className="rounded-xl bg-muted/60 p-3">
-              <label className="flex items-start gap-3">
-                <input type="checkbox" className={checkbox} checked={bots[i]} disabled={busy}
-                  onChange={event => setBots(list => list.map((value, j) => j === i ? event.target.checked : value))} />
-                <span className="min-w-0 space-y-1">
-                  <span className="block font-medium">{bot.name}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {bot.duplicate ? "Already in Bindu. " : ""}
-                    {bot.schedules.length ? plural(bot.schedules.length, "schedule") + ", paused" : "No schedules"}
-                    {bot.instructions ? "" : " · No instructions"}
-                  </span>
-                </span>
-              </label>
-              {bot.notes.length > 0 && <ul className="mt-2 ml-7 list-disc space-y-1 pl-4 text-xs text-muted-foreground">
-                {bot.notes.map(note => <li key={note}>{note}</li>)}
-              </ul>}
-            </li>)}
-          </ul>
-        </section>
-        {preview.memory.length > 0 && <section className="space-y-2">
-          <h3 className="font-medium">Add to memory</h3>
-          <p className="text-xs text-muted-foreground">All your bots will know these.</p>
-          <ul className="space-y-1.5">
-            {preview.memory.map((line, i) => <li key={line}>
-              <label className="flex items-start gap-3">
-                <input type="checkbox" className={checkbox} checked={memory[i]} disabled={busy}
-                  onChange={event => setMemory(list => list.map((value, j) => j === i ? event.target.checked : value))} />
-                <span>{line}</span>
-              </label>
-            </li>)}
-          </ul>
-        </section>}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+      {result ? <>
+        <Outcome result={result} includeMemory={includeMemory} />
+        <Button className="h-11 justify-self-end rounded-full px-6" onClick={onClose}>Done</Button>
+      </> : <>
+        <div className="space-y-2">
+          <label htmlFor="assistant-prompt" className="flex items-center gap-2 font-medium"><span className={step}>1</span>Send this to your assistant</label>
+          <div className="relative">
+            <Textarea id="assistant-prompt" readOnly value={assistantExportPrompt}
+              className="h-28 resize-none [@media(max-height:700px)]:h-20 rounded-2xl border-border bg-muted/60 p-3 pr-24 text-sm text-muted-foreground [field-sizing:fixed] [scrollbar-width:thin]" />
+            <Button variant="outline" className="absolute top-2 right-3 rounded-full" onClick={copy} disabled={busy}>
+              {copied ? <><Check /> Copied</> : <><Copy /> Copy</>}
+            </Button>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <label htmlFor="assistant-reply" className="flex items-center gap-2 font-medium"><span className={step}>2</span>Paste the reply here</label>
+          <Textarea id="assistant-reply" spellCheck={false} value={text} disabled={busy} className="h-32 resize-none [@media(max-height:700px)]:h-20 rounded-2xl p-3 [field-sizing:fixed]"
+            placeholder="Paste the full reply…" onChange={event => { setText(event.target.value); setError(undefined); }} />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="assistant-memory" className="font-medium">Import memory
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">Include bot notes and shared facts about you.</span>
+          </label>
+          <Switch id="assistant-memory" checked={includeMemory} disabled={busy} onCheckedChange={setIncludeMemory}
+            className="data-[state=checked]:bg-(--print) data-[state=unchecked]:bg-muted-foreground/80" />
+        </div>
+        <p className="text-[13px] text-muted-foreground">Schedules start unless paused. Turn off matching schedules in your other assistant to avoid duplicate runs.</p>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={busy} onClick={() => setPreview(undefined)}>Back</Button>
-          <Button disabled={busy || !selected} onClick={() => void confirm()}>{busy ? "Importing…" : "Import"}</Button>
+          <Button variant="ghost" className="h-11 rounded-full px-4" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button className="h-11 rounded-full px-6" disabled={busy || !text.trim()} onClick={submit}>{busy ? "Importing…" : "Import"}</Button>
         </div>
-      </div>
-
-      : <div className="min-w-0 space-y-4 text-sm">
-        <ol className="list-decimal space-y-2 pl-5">
-          <li>Copy this message and send it to a Grok Bot. It replies with its setup.</li>
-          <li>Paste the reply below. For several bots, send the message to each one and paste all the replies together.</li>
-        </ol>
-        <Button variant="outline" className="w-full rounded-full" onClick={() => void copy()}>
-          {copied ? <><Check /> Copied</> : <><Copy /> Copy message for Grok</>}
-        </Button>
-        <label htmlFor="grok-replies" className="sr-only">Grok replies</label>
-        <Textarea id="grok-replies" value={text} rows={8} disabled={busy} className="max-h-72 font-mono text-xs"
-          placeholder="Paste the Grok Bot’s reply here" onChange={event => setText(event.target.value)} />
-        <p className="text-xs text-muted-foreground">Nothing is created until you review and choose Import. Passwords and keys are never imported.</p>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
-        <div className="flex justify-end">
-          <Button disabled={busy || !text.trim()} onClick={() => void review()}>{busy ? "Reading…" : "Review"}</Button>
-        </div>
-      </div>}
+      </>}
     </DialogContent>
   </Dialog>;
 }
