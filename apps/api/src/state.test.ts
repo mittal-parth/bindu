@@ -74,6 +74,21 @@ describe("durable state", () => {
     expect(dispatchOccurrence(state, "schedule", 125)).toBeNull();
     expect(state.runs).toHaveLength(2);
   });
+  test("history distinguishes scheduled results from identical manual prompts after schedule deletion", () => {
+    const state = seed();
+    const manual = enqueue(state, "bot-a", "Hello");
+    const first = dispatchOccurrence(state, "schedule", 123)!;
+    const second = dispatchOccurrence(state, "schedule", 124)!;
+    state.schedules = [];
+
+    const history = readHistory(state, "bot-a")!;
+    expect(history.runs[0].scheduled).toBeFalsy();
+    expect(history.runs.slice(1)).toMatchObject([
+      { id: first.runId, scheduled: true },
+      { id: second.runId, scheduled: true },
+    ]);
+    expect(readHistory(state, "bot-a", { after: manual.id })?.runs).toEqual(history.runs.slice(1));
+  });
   test("history keeps page boundaries stable across bots, timestamp ties and new turns", () => {
     const state = seed();
     const turns = Array.from({length: 43}, (_, i) => {

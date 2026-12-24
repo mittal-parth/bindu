@@ -148,6 +148,7 @@ test.runIf(process.env.BINDU_TEST_NATIVE_CRON === "1")("native cron dispatches u
   },{timeout:5_000}).toBe(1);
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({prompt:"Unattended fixture"});
+  expect(await parsed(await request(path+"/history"))).toMatchObject({runs:[{id:runs[0].id, scheduled:true}]});
   expect(await parsed<Schedule[]>(await request(path+"/schedules"))).toMatchObject([{lastRunId:runs[0].id}]);
   expect((await request(path+`/schedules/${schedule.id}`,"DELETE")).status).toBe(204);
 },75_000);

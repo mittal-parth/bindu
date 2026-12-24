@@ -11,7 +11,7 @@ export type ReplyTarget = { runId: string; eventId?: number };
 export type ReplyQuote = ReplyTarget & { text: string };
 export type Run = { id: string; botId: string; prompt: string; replyTo?: ReplyQuote; imageIds?: string[]; status: RunStatus; createdAt: string };
 /** Newly acknowledged turns stream from scratch. History pages include saved events. */
-export type ChatRun = Run & { events?: RunEvent[] };
+export type ChatRun = Run & { scheduled?: boolean; events?: RunEvent[] };
 export type ChatPage = { runs: ChatRun[]; before?: string; previousCreatedAt?: string };
 export type ChatCursor = { before: string } | { after: string };
 export type ManagedApp = { slug: string; name: string; description: string; categories: string[] };

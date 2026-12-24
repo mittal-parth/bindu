@@ -400,7 +400,7 @@ test("older pages keep the visible message steady and cached bot switches work b
   await createBot(page, "Paged notebook");
   const botId = new URL(page.url()).pathname.split("/").at(-1)!;
   const history = Array.from({ length: 45 }, (_, i) => ({
-    id: String(i), botId, prompt: `Note ${i}`, status: "completed", createdAt: new Date(i).toISOString(),
+    id: String(i), botId, prompt: `Note ${i}`, scheduled: false, status: "completed", createdAt: new Date(i).toISOString(),
     events: [{ id: i + 1, runId: String(i), type: "text", text: `Reply ${i}. ${"A line of text. ".repeat(i % 7)}` }],
   }));
   const older: string[] = [];
@@ -461,11 +461,12 @@ test("older pages keep the visible message steady and cached bot switches work b
   await expect(rows).toHaveCount(40);
   expect(Math.abs(await anchor.evaluate(el => el.getBoundingClientRect().top) - top)).toBeLessThanOrEqual(1);
   expect(openings).toBe(1);
-  history.push({ ...history[44], id: "45", prompt: "Scheduled note", events: [
+  history.push({ ...history[44], id: "45", scheduled: true, prompt: "Scheduled note", events: [
     { id: 46, runId: "45", type: "text", text: "New while away" },
   ] });
   releaseRefresh();
   await expect(rows.last()).toContainText("New while away");
+  await expect(rows.last().locator(".is-user")).toHaveCount(0);
   expect(Math.abs(await anchor.evaluate(el => el.getBoundingClientRect().top) - top)).toBeLessThanOrEqual(1);
 
   await page.setViewportSize({ width: 390, height: 740 });
@@ -478,6 +479,9 @@ test("older pages keep the visible message steady and cached bot switches work b
   await page.reload();
   await expect(rows).toHaveCount(20);
   expect(openings).toBe(2);
+  await expect(rows.last().getByTestId("assistant-reply")).toHaveText("New while away");
+  await expect(rows.last().locator(".is-user")).toHaveCount(0);
+  await expect(log.getByText("Note 44", { exact: true })).toBeVisible();
 });
 
 test("long chat bubbles stay separated and the hidden transcript scrollbar still scrolls", async ({ page }) => {
