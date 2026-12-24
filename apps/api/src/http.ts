@@ -13,6 +13,7 @@ import { limitMessage, planUsage } from "./usage.js";
 import { terminal } from "./state.js";
 import { scheduleInput } from "./schedules.js";
 import { memoryLimits } from "./memory.js";
+import { importLimits } from "./grok-import.js";
 
 const avatarInput = z.object({ shape: z.string(), color: z.string(), material: z.string().optional() }).strict().transform((input, ctx) => {
   const avatar = parseAvatar(input.shape, input.color, input.material);
@@ -132,6 +133,15 @@ export function createHandler(client: Client<typeof registry>, provider?: Provid
         return notFound();
       }
       if (resource === "usage" && path.length === 1 && method === "GET") return json(planUsage(await owner.usage()));
+      if (resource === "import" && (botId === "assistant" || botId === "grok") && path.length === 2 && method === "POST") {
+        const input = await body(request, z.object({
+          text: z.string().min(1).max(importLimits.text),
+          timezone: z.string().max(100).optional(),
+          includeMemory: z.boolean().default(true),
+        }).strict());
+        const result = await owner.importAssistant(input);
+        return json(result, "error" in result ? 422 : 200);
+      }
       if (resource === "memory" && path.length === 1) {
         if (method === "GET") return json(await owner.memory());
         if (method === "PUT") {

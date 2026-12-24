@@ -829,6 +829,13 @@ test.describe("mobile navigation", () => {
     const apps = await nav.getByRole("button", { name: "Connections" }).boundingBox();
     expect(await update.boundingBox()).toMatchObject({ x: apps!.x + apps!.width + 12, y: apps!.y, width: 44 });
     await capture(page, "update-available.png");
+    await nav.getByRole("button", {name:"Profile"}).tap();
+    const banner = page.getByRole("menuitem", {name:/New update available/});
+    await expect(banner).toBeVisible();
+    await capture(page.getByRole("menu"), "profile-update.png");
+    await banner.tap();
+    await expect(page.getByRole("menu").getByRole("alert")).toContainText("Send or clear");
+    await page.keyboard.press("Escape");
     await update.tap();
     await expect(page.getByRole("dialog")).toContainText("Send or clear");
     await page.getByRole("button", { name: "Got it" }).tap();
@@ -1051,7 +1058,7 @@ test("attach, paste, drop and reopen private chat images", async ({page}) => {
 test("profile settings show rolling usage on desktop and mobile", async ({page}) => {
   await signIn(page);
   await page.getByRole("button", {name:"Profile"}).click();
-  await page.getByRole("menuitem", {name:"Settings"}).click();
+  await page.getByRole("menuitem", {name:/Weekly usage/}).click();
   await expect(page.getByText("No usage in the last 7 days.")).toBeVisible();
   await page.keyboard.press("Escape");
   const now = Date.now();
@@ -1063,12 +1070,17 @@ test("profile settings show rolling usage on desktop and mobile", async ({page})
   for (const width of [1280, 390]) {
     await page.setViewportSize({width, height:800});
     await page.getByRole("button", {name:"Profile"}).click();
+    await expect(page.getByRole("menuitem", {name:/Weekly usage/})).toContainText("25% used");
+    await capture(page.getByRole("menu"), "profile-" + width + ".png");
     await page.getByRole("menuitem", {name:"Settings"}).click();
     const dialog = page.getByRole("dialog", {name:"Settings"});
-    await expect(dialog.getByRole("tab", { name: "Usage" })).toHaveAttribute("aria-selected", "true");
-    await dialog.getByRole("tab", { name: "Notifications" }).click();
+    const mobile = width < 768;
+    if (!mobile) await expect(dialog.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    await dialog.getByRole(mobile ? "button" : "tab", { name: "Notifications" }).click();
     await expect(dialog.getByText(/Get alerts when/)).toBeVisible();
-    await dialog.getByRole("tab", { name: "Usage" }).click();
+    await capture(dialog, "notifications-" + width + ".png");
+    if (mobile) await dialog.getByRole("button", {name:"Back to settings"}).click();
+    await dialog.getByRole(mobile ? "button" : "tab", { name: "Usage" }).click();
     const progress = dialog.getByRole("progressbar", {name:"Weekly usage"});
     await expect(progress).toHaveAttribute("aria-valuenow", "25");
     await expect(progress).toHaveAttribute("aria-valuemax", "100");
@@ -1194,7 +1206,7 @@ test("dictation inserts after stop, cancels locally and never sends", async ({pa
   await expect(input).toHaveValue("Keep my draft");
 });
 
-test("Doodle ignores old artwork preferences and keeps the appearance control on mobile", async ({ page }) => {
+test("Doodle appearance and keyboard settings persist and leave the message draft intact", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("bindu-style", "brush"));
   await signIn(page, "Bob");
   await createBot(page, "Notebook");
@@ -1212,18 +1224,50 @@ test("Doodle ignores old artwork preferences and keeps the appearance control on
   for (const width of [1280, 768, 414, 375, 320]) {
     await page.setViewportSize({ width, height: 740 });
     await expect(draft).toBeInViewport();
-    await expect(picker).toBeInViewport();
+    await expect(picker).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Send message" })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   }
+  await page.setViewportSize({width:1280, height:800});
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Settings"}).click();
+  const settings = page.getByRole("dialog", {name:"Settings"});
+  await capture(page, "settings-general.png");
+  await settings.getByRole("switch", {name:/Check spelling/}).click();
+  await settings.getByRole("tab", {name:"Account"}).click();
+  await expect(settings.getByText("Bob (demo)")).toBeVisible();
+  await capture(settings, "settings-account.png");
+  await settings.getByRole("tab", {name:"General"}).click();
+  await settings.getByRole("switch", {name:/Send with/}).click();
+  await settings.getByRole("button", {name:"View keyboard shortcuts"}).click();
+  const shortcuts = page.getByRole("dialog", {name:"Keyboard shortcuts"});
+  await expect(shortcuts.getByText("Send message").locator("..")).not.toContainText("or");
+  await capture(shortcuts, "settings-shortcuts.png");
+  await page.keyboard.press("Escape");
   await picker.click();
   await expect(page.getByRole("menuitemradio")).toHaveText(["Light", "Dark", "System"]);
   await page.getByRole("menuitemradio", { name: "Dark" }).click();
+  await capture(settings, "settings-dark.png");
+  await page.keyboard.press("Escape");
   await expect(draft).toHaveValue("Keep this draft");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-style", "doodle");
   await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+  await expect(draft).toHaveAttribute("spellcheck", "false");
+  await draft.fill("One");
+  await draft.press("Enter");
+  await expect(draft).toHaveValue("One\n");
+  await draft.press("Shift+Enter");
+  await expect(draft).toHaveValue("One\n\n");
+  await draft.press("ControlOrMeta+Enter");
+  await expect(page.getByTestId("assistant-reply").last()).toContainText("One");
+  await page.keyboard.press("ControlOrMeta+,");
   await expect(picker).toHaveAccessibleName("Appearance: Dark");
+  await settings.getByRole("switch", {name:/Send with/}).click();
+  await page.keyboard.press("Escape");
+  await draft.fill("Two");
+  await draft.press("Enter");
+  await expect(page.getByTestId("assistant-reply").last()).toContainText("Two");
 });
 
 test("the paper plane follows the dotted loop and returns without changing chats", async ({ page }) => {
@@ -1458,4 +1502,171 @@ test("memory saved in one bot shows in Settings, can be edited, and can be turne
   await dialog.getByRole("tab", {name:"Memory"}).click();
   await dialog.getByRole("switch", {name:"Memory"}).click();
   await expect(dialog.getByRole("switch", {name:"Memory"})).toHaveAttribute("aria-checked", "true");
+});
+
+test("Assistant import accepts a partial roster in one paste and reports skipped items", async ({page, context}) => {
+  await signIn(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const reply = JSON.stringify({format:"grok-bot-export", version:1, user_facts:["Prefers aisle seats", "Has a dog named Bruno"],
+    bots:[{name:"Grok planner", memories:["Show train routes"], routines:[
+      {name:"Morning plan", instruction:"Send my plan for the day.", schedule_cron:"0 8 * * *", timezone:"Asia/Kolkata"},
+      {name:"Inbox", instruction:"Triage email.", trigger:"email"}]}, {name:"Grok coach"}]});
+  await page.getByRole("button", {name:"Profile"}).click();
+  await expect(page.getByRole("menuitem", {name:/Import|Keyboard shortcuts/})).toHaveCount(0);
+  await page.getByRole("menuitem", {name:"Settings"}).click();
+  const settings = page.getByRole("dialog", {name:"Settings"});
+  await settings.getByRole("tab", {name:"Bots"}).click();
+  await capture(settings, "settings-bots.png");
+  await settings.getByRole("button", {name:"Import"}).click();
+  const dialog = page.getByRole("dialog", {name:"Import from another assistant"});
+  const submit = dialog.getByRole("button", {name:"Import", exact:true});
+  const input = dialog.getByLabel(/Paste the reply/);
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole("button", {name:"Copy"}).click();
+  const prompt = await page.evaluate(() => navigator.clipboard.readText());
+  expect(prompt).toContain("all my bots");
+  expect(prompt).toContain("only assistant");
+  expect(prompt).not.toMatch(/grok/i);
+  await input.fill("hello there");
+  await submit.click();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t find an export");
+  await input.fill(reply);
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+  await submit.click();
+  const outcome = dialog.getByRole("status");
+  await expect(outcome).toContainText("2 imported");
+  await expect(outcome).toContainText("1 imported");
+  await expect(outcome).toContainText("1 skipped");
+  await capture(dialog, "grok-result.png");
+  await dialog.getByRole("button", {name:"Done"}).click();
+  await settings.getByRole("tab", {name:"Memory"}).click();
+  await expect(settings.getByRole("textbox", {name:"Saved memories"})).toHaveValue(/Prefers aisle seats \(imported\)/);
+  await page.keyboard.press("Escape");
+  const nav = page.getByRole("navigation", {name:"Bots"});
+  await expect(nav.getByRole("link", {name:/Grok planner/})).toBeVisible();
+  await expect(nav.getByRole("link", {name:/Grok coach/})).toBeVisible();
+  await nav.getByRole("button", {name:"New bot", exact:true}).click();
+  await page.getByRole("button", {name:"Import from another assistant"}).click();
+  await input.fill(reply);
+  await dialog.getByRole("switch", {name:/Import memory/}).click();
+  await submit.click();
+  await expect(outcome).toContainText("Nothing new");
+  await expect(outcome).toContainText("2 skipped");
+  await expect(outcome).toContainText("Off");
+  await dialog.getByRole("button", {name:"Done"}).click();
+  await page.getByRole("button", {name:"Profile"}).click();
+  await page.getByRole("menuitem", {name:"Settings"}).click();
+  await settings.getByRole("tab", {name:"Bots"}).click();
+  await settings.getByRole("button", {name:"Import"}).click();
+  await input.fill(JSON.stringify({format:"assistant-export",bots:[{name:"Study buddy",instructions:"Help me study."}]}));
+  await submit.click();
+  await expect(outcome).toContainText("1 imported");
+  await expect(outcome).not.toContainText("Grok");
+});
+
+test("settings and import fit small screens and keep actions in reach", async ({page}) => {
+  await signIn(page);
+  for (const width of [1280, 768, 414, 375, 320]) {
+    await page.setViewportSize({width, height:width === 320 ? 568 : 800});
+    await page.getByRole("button", {name:"Profile"}).click();
+    await page.getByRole("menuitem", {name:"Settings"}).click();
+    const settings = page.getByRole("dialog", {name:"Settings"});
+    const mobile = width < 768;
+    if (mobile) {
+      await expect(settings.getByRole("tablist")).toHaveCount(0);
+      await expect(settings.getByRole("listitem")).toHaveCount(6);
+      await expect(settings.getByRole("button", {name:"Notifications"})).toBeInViewport({ratio:1});
+      await capture(settings, "settings-list-" + width + ".png");
+      await settings.getByRole("button", {name:"General"}).click();
+    }
+    await expect(settings.getByRole("button", {name:/Appearance/})).toBeInViewport();
+    await capture(settings, "general-" + width + ".png");
+    for (const name of ["Account","Notifications","Memory","Usage","Bots"]) {
+      if (mobile) await settings.getByRole("button", {name:"Back to settings"}).click();
+      await settings.getByRole(mobile ? "button" : "tab", {name, exact:true}).click();
+      await expect(settings.getByRole("heading", {name, exact:true}).first()).toBeVisible();
+      if (mobile) await expect(settings.getByRole("listitem").filter({hasText:"General"})).toHaveCount(0);
+      expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    if (mobile) await capture(settings, "bots-" + width + ".png");
+    await settings.getByRole("button", {name:"Import"}).click();
+    const dialog = page.getByRole("dialog", {name:"Import from another assistant"});
+    await expect(dialog.getByRole("switch")).toBeVisible();
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(dialog.getByRole("button", {name:"Import", exact:true})).toBeInViewport({ratio:1});
+    await capture(page, "grok-import-" + width + ".png");
+    await dialog.getByRole("button", {name:"Cancel"}).click();
+    await page.keyboard.press("Escape");
+    await expect(settings).toBeHidden();
+  }
+});
+
+test("mobile chat options rename only the active bot and find matches across history pages", async ({page}) => {
+  await page.setViewportSize({width:375,height:800});
+  await signIn(page);
+  await createBot(page, "Trip notes");
+  const id = page.url().split("/").at(-1);
+  const turn = (index: number, prompt: string, text: string) => ({
+    id: String(index), botId: id, prompt, status:"completed", createdAt:new Date(index).toISOString(),
+    events:[{id:index+1, runId:String(index), type:"text", text}],
+  });
+  await page.route(`**/bots/${id}/history*`, route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("after")) return route.fulfill({json:{runs:[]}});
+    if (params.has("before")) return route.fulfill({json:{runs:[turn(0, "Remember Kyoto", "The **Gion** district.")] }});
+    return route.fulfill({json:{before:"1", runs:[
+      ...Array.from({length:8}, (_,i) => turn(i+1, "Day " + (i+1), "Review the itinerary.")),
+      turn(9, "How far is the station?", "About ten minutes from **Kyoto** station."),
+    ]}});
+  });
+  await page.reload();
+  const chat = page.getByRole("region", {name:"Chat with Trip notes"});
+  await expect(chat).toBeVisible();
+  const draft = page.getByRole("textbox", {name:"Message"});
+  await draft.fill("Keep my draft");
+  const options = page.getByRole("button", {name:"Chat options"});
+  await options.click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Rename bot","Find in chat"]);
+  await capture(page, "chat-options.png");
+  await page.getByRole("menuitem", {name:"Rename bot"}).click();
+  const rename = page.getByRole("dialog", {name:"Rename bot"});
+  await expect(rename.getByRole("button", {name:"Rename"})).toBeDisabled();
+  await rename.getByLabel("Bot name").fill("Japan trip");
+  await capture(page, "chat-rename.png");
+  const patchRequest = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith("/bots/" + id));
+  await rename.getByRole("button", {name:"Rename"}).click();
+  expect((await patchRequest).postDataJSON()).toEqual({name:"Japan trip"});
+  await expect(page.getByRole("heading", {name:"Japan trip"})).toBeVisible();
+  await options.click();
+  await page.getByRole("menuitem", {name:"Find in chat"}).click();
+  const field = page.getByRole("searchbox", {name:"Find in chat"});
+  await expect(field).toBeFocused();
+  await field.fill("kyoto");
+  const count = page.getByRole("search").getByRole("status");
+  await expect(count).toHaveText("1/2");
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get("chat-current")?.size)).toBe(1);
+  await capture(page, "chat-find.png");
+  await page.getByRole("button", {name:"Previous match"}).click();
+  await expect(count).toHaveText("2/2");
+  await expect(page.getByText("Remember Kyoto")).toBeInViewport();
+  await page.getByRole("button", {name:"Next match"}).click();
+  await expect(count).toHaveText("1/2");
+  await field.fill("the gion");
+  await expect(count).toHaveText("1/1");
+  await field.fill("[absent]");
+  await expect(count).toHaveText("No matches");
+  await field.press("Escape");
+  await expect(field).toHaveCount(0);
+  await expect(draft).toHaveValue("Keep my draft");
+  await page.setViewportSize({width:1280,height:800});
+  await expect(options).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(field).toBeFocused();
+  await field.fill("Kyoto");
+  await expect(count).toHaveText("1/2");
+  await field.press("Enter");
+  await expect(count).toHaveText("2/2");
+  await page.getByRole("button", {name:"Close find"}).click();
+  await expect(draft).toHaveValue("Keep my draft");
+  expect(await page.evaluate(() => CSS.highlights.has("chat-find"))).toBe(false);
 });

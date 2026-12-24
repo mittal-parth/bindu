@@ -9,7 +9,7 @@ export type Combo = { key: string; mod?: boolean; shift?: boolean; alt?: boolean
 
 export type ShortcutId =
   | "search" | "newBot" | "newBotAlt" | "focusInput" | "previousBot" | "nextBot"
-  | "copyReply" | "attach" | "schedules" | "theme" | "settings" | "help";
+  | "find" | "copyReply" | "attach" | "schedules" | "theme" | "settings" | "help";
 
 export type Shortcut = { id: ShortcutId; label: string; group: "General" | "Chat"; combo: Combo };
 
@@ -23,18 +23,53 @@ export const shortcuts: Shortcut[] = [
   { id: "theme", label: "Switch theme", group: "General", combo: { key: "l", mod: true, shift: true } },
   { id: "settings", label: "Open settings", group: "General", combo: { key: ",", mod: true } },
   { id: "help", label: "Show keyboard shortcuts", group: "General", combo: { key: "/", mod: true } },
+  { id: "find", label: "Find in chat", group: "Chat", combo: { key: "f", mod: true } },
   { id: "focusInput", label: "Focus message box", group: "Chat", combo: { key: "Escape", shift: true } },
   { id: "attach", label: "Attach images", group: "Chat", combo: { key: "u", mod: true } },
   { id: "copyReply", label: "Copy last reply", group: "Chat", combo: { key: "c", mod: true, shift: true } },
   { id: "schedules", label: "Open schedules and screen", group: "Chat", combo: { key: ".", mod: true } },
 ];
 
-/** Composer keys. They are handled by the message box itself, so they only appear in the help list. */
-export const composerKeys: { label: string; combos: Combo[] }[] = [
-  { label: "Send message", combos: [{ key: "Enter" }, { key: "Enter", mod: true }] },
-  { label: "New line", combos: [{ key: "Enter", shift: true }] },
-  { label: "Cancel reply or dictation", combos: [{ key: "Escape" }] },
-];
+/** Both the open composer and settings follow changes in this window and other tabs. */
+function typingPreference(key: string, initial: boolean) {
+  let fallback: boolean | undefined;
+  function subscribe(onChange: () => void) {
+    window.addEventListener(key, onChange);
+    window.addEventListener("storage", onChange);
+    return () => {
+      window.removeEventListener(key, onChange);
+      window.removeEventListener("storage", onChange);
+    };
+  }
+  function read() {
+    if (fallback !== undefined) return fallback;
+    try {
+      const value = localStorage.getItem(key);
+      return value === null ? initial : value === "true";
+    } catch { return initial; }
+  }
+  function save(value: boolean) {
+    try { localStorage.setItem(key, String(value)); fallback = undefined; }
+    catch { fallback = value; }
+    window.dispatchEvent(new Event(key));
+  }
+  function useValue() {
+    return useSyncExternalStore(subscribe, read, () => initial);
+  }
+  return {useValue, save};
+}
+
+export const {useValue: useRequireModifier, save: saveRequireModifier} = typingPreference("bindu-require-mod-enter", false);
+export const {useValue: useSpellCheck, save: saveSpellCheck} = typingPreference("bindu-spell-check", true);
+
+export function composerKeys(required: boolean): { label: string; combos: Combo[] }[] {
+  const enter = {key: "Enter"};
+  return [
+    { label: "Send message", combos: [...(required ? [] : [enter]), {...enter, mod:true}] },
+    { label: "New line", combos: [...(required ? [enter] : []), {...enter, shift:true}] },
+    { label: "Cancel reply or dictation", combos: [{ key: "Escape" }] },
+  ];
+}
 
 export function comboFor(id: ShortcutId): Combo {
   return shortcuts.find(item => item.id === id)!.combo;

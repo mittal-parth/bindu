@@ -406,3 +406,14 @@ html, body {
 }
 [data-style="doodle"] .composer:focus-within { outline: none; }
 [data-style="doodle"] .composer:has(textarea:focus-visible) { border-color: var(--ring); }
+
+/* Ranges preserve links, code formatting and the current text selection. */
+::highlight(chat-find) {
+  background-color: color-mix(in oklab, var(--sun) 42%, var(--paper));
+  color: var(--ink);
+}
+::highlight(chat-current) {
+  background-color: var(--sun);
+  color: var(--color-black);
+}
+.chat-bubble[data-find-current] { outline: 2px solid var(--print); }

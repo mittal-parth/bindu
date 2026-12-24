@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from "react";
 import Link, { type LinkProps } from "next/link";
 import { usePathname } from "next/navigation";
-import { Keyboard, Menu, Pencil, LogOut, Settings } from "lucide-react";
+import { Menu, Pencil } from "lucide-react";
 import { createApi, botPath, post, patch, message } from "@/lib/api";
 import type { Bot, BotListItem } from "@bindu/contracts";
 import type { Account, ClientAuth } from "@/lib/supabase/gate";
@@ -19,11 +19,12 @@ import { ConnectionPanel } from "./connection-panel";
 import { UpdateButton } from "./update-button";
 import { disablePush, prepareApp } from "./notifications";
 import { firstVisit, Welcome } from "./welcome";
-import { SettingsDialog } from "./settings-dialog";
+import { SettingsDialog, WeeklyUsage } from "./settings-dialog";
+import { AssistantImportDialog } from "./grok-import-dialog";
 import { Chat } from "./chat";
-import { ThemeToggle } from "./theme-toggle";
+import { useThemeSync } from "./theme-toggle";
 import { Button } from "./ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
@@ -46,7 +47,9 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   const error = !bots && listError ? message(listError) : undefined;
   const [modal, setModal] = useState<"new" | Bot | null>(null);
   const [visit, setVisit] = useState(() => firstVisit(account.id));
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<"general" | "usage">();
+  useThemeSync();
+  const [importOpen, setImportOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const apple = useApple();
   useEffect(() => {
@@ -158,7 +161,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
       const index = themeChoices.indexOf(readStoredThemeChoice());
       saveThemeChoice(themeChoices[(index + 1) % themeChoices.length]);
     }),
-    settings: unlessModal(() => setSettingsOpen(true)),
+    settings: unlessModal(() => setSettings("general")),
     help: () => {
       if (shortcutsOpen) return setShortcutsOpen(false);
       if (modalOpen()) return false;
@@ -167,12 +170,17 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
   }, id, event));
   useEffect(() => listenForShortcuts(handleShortcut), []);
 
+  /** Patch just the edited fields and keep the cached last message. */
+  async function updateBot(id: string, changes: Partial<Pick<Bot, "name" | "instructions" | "avatar">>) {
+    const updated = await api.json<Bot>(botPath(id), patch(changes));
+    await queryClient.cancelQueries({queryKey:["bots"]});
+    queryClient.setQueryData<BotListItem[]>(["bots"], previous =>
+      previous?.map(bot => bot.id === updated.id ? {...bot, ...updated} : bot));
+  }
+
   async function save(name: string, instructions: string, avatar: ChosenAvatar) {
     if (modal && modal !== "new") {
-      const updated = await api.json<Bot>(botPath(modal.id), patch({ name, instructions, avatar }));
-      await queryClient.cancelQueries({queryKey:["bots"]});
-      queryClient.setQueryData<BotListItem[]>(["bots"], previous =>
-        previous?.map(bot => bot.id === updated.id ? {...bot, ...updated} : bot));
+      await updateBot(modal.id, {name, instructions, avatar});
     } else {
       const created = await api.json<Bot>("/bots", post({ name, instructions, avatar }));
       await queryClient.cancelQueries({queryKey:["bots"]});
@@ -193,6 +201,10 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
     }} />;
   }
 
+  function logOut() {
+    void disablePush(api).catch(() => {}).then(() => { queryClient.clear(); return signOut(); });
+  }
+
   const displayName = account.name || account.label;
   const initial = displayName[0]?.toUpperCase();
   const profile = (mobile: boolean) => (
@@ -203,16 +215,18 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           {!mobile && <span className="truncate text-sm">{displayName}</span>}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
-        <DropdownMenuLabel className="break-all">
-          {account.name && <div>{account.name}</div>}
-          <div className="text-muted-foreground">{account.label}</div>
-        </DropdownMenuLabel>
+      <DropdownMenuContent align="start" sideOffset={8} collisionPadding={8}
+        className="w-64 rounded-2xl p-1.5 shadow-lg [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:gap-2.5 [&_[role=menuitem]]:rounded-xl [&_[role=menuitem]]:px-3">
+        <UpdateButton banner />
+        <DropdownMenuItem onSelect={() => setSettings("usage")}>
+          <PenIcon name="usage" /> Weekly usage <WeeklyUsage api={api} />
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setSettings("general")}>
+          <PenIcon name="general" /> Settings
+          <DropdownMenuShortcut className="max-md:hidden">{formatCombo(comboFor("settings"), apple)}</DropdownMenuShortcut>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="min-h-11" onSelect={() => setSettingsOpen(true)}><Settings /> Settings<DropdownMenuShortcut>{formatCombo(comboFor("settings"), apple)}</DropdownMenuShortcut></DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11 max-md:hidden" onSelect={() => setShortcutsOpen(true)}><Keyboard /> Keyboard shortcuts<DropdownMenuShortcut>{formatCombo(comboFor("help"), apple)}</DropdownMenuShortcut></DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className="min-h-11" onSelect={() => void disablePush(api).catch(() => {}).then(() => { queryClient.clear(); return signOut(); })}><LogOut /> Sign out</DropdownMenuItem>
+        <DropdownMenuItem onSelect={logOut}><PenIcon name="logout" /> Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -258,7 +272,6 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           <span className="truncate">{active.name}</span>
         </button>
       </h1>}
-      <ThemeToggle className="col-start-3 justify-self-end rounded-full" />
     </header>
   );
 
@@ -267,7 +280,6 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
       <div className="flex shrink-0 items-center justify-between gap-2 p-3 md:justify-end md:py-4">
         {profile(true)}
         <div className="flex gap-2">
-          <ThemeToggle className="size-11 md:hidden" />
           <Button ref={searchButton} aria-label="Search bots" aria-expanded={searchOpen} title={`Search bots (${formatCombo(comboFor("search"), apple)})`}
             aria-keyshortcuts={ariaKeys(comboFor("search"))} variant="outline" size="icon-lg" className="hidden size-10 rounded-full md:inline-flex"
             onClick={() => { setQuery(""); setSearchOpen(!searchOpen); }}>
@@ -328,7 +340,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
       {error ? <p role="alert" className="px-5 py-3 text-sm text-destructive">{error}</p> : null}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {active ? <Chat header={header} key={active.id} api={api} bot={active} fixture={clientAuth.mode === "fixture"}
-            showDetails={schedules} onCloseDetails={() => showDetails(false)} /> :
+            onRename={name => updateBot(active.id, {name})} showDetails={schedules} onCloseDetails={() => showDetails(false)} /> :
           <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-20 text-center">
             {header}
             <EmptyInboxArt />
@@ -341,14 +353,18 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
           </main>}
       </div>
     </section>
+    {settings && <SettingsDialog api={api} account={account} initial={settings} onSignOut={logOut}
+      onImport={() => setImportOpen(true)} onShortcuts={() => setShortcutsOpen(true)} onClose={() => setSettings(undefined)} />}
     {shortcutsOpen && <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />}
-    {settingsOpen && <SettingsDialog api={api} onClose={() => setSettingsOpen(false)} />}
-    {modal && <BotForm key={modal === "new" ? modal : modal.id} existing={modal === "new" ? undefined : modal} botCount={bots?.length ?? 0} onSave={save} onClose={() => setModal(null)} />}
+    {modal && <BotForm key={modal === "new" ? modal : modal.id} existing={modal === "new" ? undefined : modal} botCount={bots?.length ?? 0} onSave={save} onClose={() => setModal(null)}
+      onImport={() => { setModal(null); setImportOpen(true); }} />}
+    {importOpen && <AssistantImportDialog api={api} onClose={() => setImportOpen(false)}
+      onImported={() => void queryClient.invalidateQueries({queryKey:["bots"]})} />}
   </div>;
   return <QueryClientProvider client={queryClient}>{shell}</QueryClientProvider>;
 }
 
-function BotForm({ existing, botCount, onSave, onClose }: { existing?: Bot; botCount: number; onSave: (name: string, instructions: string, avatar: ChosenAvatar) => Promise<void>; onClose: () => void }) {
+function BotForm({ existing, botCount, onSave, onClose, onImport }: { existing?: Bot; botCount: number; onSave: (name: string, instructions: string, avatar: ChosenAvatar) => Promise<void>; onClose: () => void; onImport: () => void }) {
   const [name, setName] = useState(existing?.name ?? "");
   const [avatar, setAvatar] = useState(() => existing ? existing.avatar ?? defaultAvatar : suggestedAvatar(botCount));
   const [instructions, setInstructions] = useState(existing?.instructions ?? "");
@@ -370,6 +386,7 @@ function BotForm({ existing, botCount, onSave, onClose }: { existing?: Bot; botC
         <label htmlFor="bot-instructions" className="font-medium">Instructions <span className="text-muted-foreground font-normal">(optional)</span></label><Textarea id="bot-instructions" value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={20000} placeholder="How should your bot help?" />
         {error && <p role="alert" className="text-destructive">{error}</p>}
         <Button type="submit" className="mt-2 h-11 rounded-full" disabled={busy || !name.trim()}>{busy ? "Saving…" : existing ? "Save settings" : "Create bot"}</Button>
+        {!existing && <p className="text-center text-sm text-muted-foreground"><button type="button" className="underline underline-offset-4 hover:text-foreground" disabled={busy} onClick={onImport}>Import from another assistant</button></p>}
       </form>
     </DialogContent>
   </Dialog>;

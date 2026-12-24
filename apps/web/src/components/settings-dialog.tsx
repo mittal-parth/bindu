@@ -1,13 +1,20 @@
 "use client";
-/** Profile settings for account usage, shared memory and device notifications. */
+/** Profile preferences and bot management in Bindu’s Doodle workbench. */
+import { useQuery } from "@tanstack/react-query";
+import type { Account } from "@/lib/supabase/gate";
+import { comboFor, formatCombo, saveRequireModifier, saveSpellCheck, useApple, useRequireModifier, useSpellCheck } from "@/lib/shortcuts";
+import { Button } from "./ui/button";
+import { Switch } from "./ui/switch";
+import { ThemeToggle } from "./theme-toggle";
 import { Tabs } from "radix-ui";
-import { PenUnderline } from "./bindu-art";
+import { PenIcon, PenUnderline } from "./bindu-art";
 import { NotificationsPanel } from "./notifications";
 import { MemoryPanel } from "./memory-panel";
-import { useEffect, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { PlanPercent, PlanUsage } from "@bindu/contracts";
 import type { ApiClient } from "@/lib/api";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 
 const weekday = new Intl.DateTimeFormat(undefined, {weekday: "short"});
 const value = (percent: PlanPercent) => percent === "<0.1" ? 0.1 : percent;
@@ -20,67 +27,200 @@ function recoveryTime(at: number, now: number) {
   return hours ? hours + "h" + (minutes % 60 ? " " + minutes % 60 + "m" : "") : minutes + "m";
 }
 
-export function SettingsDialog({api, onClose}: {api: ApiClient; onClose(): void}) {
+const sections = {
+  general: "General", account: "Account", usage: "Usage",
+  bots: "Bots", memory: "Memory", notifications: "Notifications",
+} as const;
+type Section = keyof typeof sections;
+
+type SettingsProps = {
+  api: ApiClient;
+  account: Account;
+  initial: Section;
+  onSignOut(): void;
+  onShortcuts(): void;
+  onImport(): void;
+  onClose(): void;
+};
+
+const group = "divide-y rounded-2xl border bg-muted/45 px-4";
+const row = "flex min-h-16 items-center justify-between gap-3 py-3";
+const caption = "mb-2 px-1 text-[13px] font-medium text-muted-foreground";
+const action = "h-10 rounded-full bg-background px-4";
+
+const keys = Object.keys(sections) as Section[];
+
+function subscribeToWidth(onChange: () => void) {
+  const media = window.matchMedia("(width < 48rem)");
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+/** Keep the chat and draft mounted while moving between settings and subdialogs. */
+export function SettingsDialog({api, account, initial, onClose, onImport, onShortcuts, onSignOut}: SettingsProps) {
   const [busy, setBusy] = useState(false);
-  // Three tabs share a phone-width row, so icons drop out on narrow screens.
-  const tab = "flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-medium max-[420px]:[&_svg]:hidden text-muted-foreground data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:[&_svg]:fill-(--sun)";
+  const mobile = useSyncExternalStore(subscribeToWidth, () => window.matchMedia("(width < 48rem)").matches, () => false);
+  const [selected, select] = useState<Section | undefined>(initial === "general" ? undefined : initial);
+  const section = selected ?? "general";
+  const listTitle = useRef<HTMLHeadingElement>(null);
+  const lastRow = useRef<Section | null>(null);
+  const apple = useApple();
+  const required = useRequireModifier();
+  const spelling = useSpellCheck();
+  const descriptions: Record<Section, string> = {
+    general: "Theme, typing and shortcuts",
+    account: account.name ?? account.label,
+    usage: "Weekly activity",
+    bots: "Import bots and schedules",
+    memory: "What your bots remember",
+    notifications: "Alerts on this device",
+  };
+  const panels = {
+    general: <div className="space-y-4 sm:space-y-6">
+      <section>
+        <h4 className={caption}>Appearance</h4>
+        <div className={group}><div className={row}>Theme <ThemeToggle labelled /></div></div>
+      </section>
+      <section>
+        <h4 className={caption}>Typing</h4>
+        <div className={group}>
+          <div className={row}>
+            <label htmlFor="spelling">Check spelling while typing</label>
+            <Switch id="spelling" checked={spelling} onCheckedChange={saveSpellCheck}
+              className="data-[state=checked]:bg-(--print) data-[state=unchecked]:bg-muted-foreground/80" />
+          </div>
+          <div className={row}>
+            <label htmlFor="send-modifier" className="space-y-1">
+              <span className="block">Send with <span className="whitespace-nowrap font-semibold">{apple ? "⌘ Return" : "Ctrl + Enter"}</span></span>
+              <span className="block text-xs text-muted-foreground">When on, Enter adds a new line.</span>
+            </label>
+            <Switch id="send-modifier" checked={required} onCheckedChange={saveRequireModifier}
+              className="data-[state=checked]:bg-(--print) data-[state=unchecked]:bg-muted-foreground/80" />
+          </div>
+          <div className={row}>
+            <span>Keyboard shortcuts</span>
+            <Button variant="outline" className={action} aria-label="View keyboard shortcuts" onClick={onShortcuts}>
+              View <kbd className="ml-1 font-sans text-xs text-muted-foreground max-sm:hidden">{formatCombo(comboFor("help"), apple)}</kbd>
+            </Button>
+          </div>
+        </div>
+      </section>
+    </div>,
+    account: <>
+      <h4 className={caption}>Signed in as</h4>
+      <div className={group}>
+        <div className={row}>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            {account.name && <div className="font-semibold">{account.name}</div>}
+            {account.label}
+          </div>
+          <Button variant="outline" className={action} onClick={onSignOut}>Sign out</Button>
+        </div>
+      </div>
+    </>,
+    bots: <>
+      <h4 className={caption}>Import</h4>
+      <div className={group}>
+        <div className={row}>
+          <div>
+            <p className="font-medium">Import from another assistant</p>
+            <p className="mt-1 text-xs text-muted-foreground">Bring your bots, schedules and memories into Bindu.</p>
+          </div>
+          <Button className="h-10 rounded-full px-4" onClick={onImport}>Import</Button>
+        </div>
+        <div className={row}>
+          <div>
+            <p>Time zone</p>
+            <p className="mt-1 text-xs text-muted-foreground">For schedules without a time zone.</p>
+          </div>
+          <span className="max-w-[48%] shrink-0 text-right text-muted-foreground [overflow-wrap:anywhere]">{Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+        </div>
+      </div>
+    </>,
+    usage: <UsagePanel api={api} />,
+    memory: <MemoryPanel api={api} busy={busy} setBusy={setBusy} />,
+    notifications: <NotificationsPanel api={api} busy={busy} setBusy={setBusy} />,
+  };
+
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-3xl sm:max-w-md sm:p-6">
-      <DialogHeader className="text-left">
-        <DialogTitle className="mb-1 text-lg"><PenUnderline>Settings</PenUnderline></DialogTitle>
-        <DialogDescription className="sr-only">Review weekly usage, manage what your bots remember, and manage notifications on this device.</DialogDescription>
-      </DialogHeader>
-      <Tabs.Root defaultValue="usage" className="min-w-0 space-y-4">
-        <Tabs.List aria-label="Settings" className="grid grid-cols-3 rounded-full bg-muted p-1">
-          <Tabs.Trigger value="usage" className={tab} disabled={busy}>
-            <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
-              <path d="M2 20l.4-8 4-.4.2 8.2zM10 20 9.5 4l4.8-.4.2 16.1zM18 20l-.3-11 4.2.3.1 10.5z"/>
-            </svg>
-            Usage
-          </Tabs.Trigger>
-          <Tabs.Trigger value="memory" className={tab} disabled={busy}>
-            <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h3"/>
-            </svg>
-            Memory
-          </Tabs.Trigger>
-          <Tabs.Trigger value="notifications" className={tab}>
-            <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 18q3-4 3-8c0-7 11-8 12-1q.4 5 3 7.5zM10 20.5q2 3 5-.5M3 5l-1 2m17-4 2 2"/>
-            </svg>
-            Notifications
-          </Tabs.Trigger>
-        </Tabs.List>
-        <Tabs.Content value="usage"><UsagePanel api={api} /></Tabs.Content>
-        <Tabs.Content value="memory"><MemoryPanel api={api} busy={busy} setBusy={setBusy} /></Tabs.Content>
-        <Tabs.Content value="notifications"><NotificationsPanel api={api} busy={busy} setBusy={setBusy} /></Tabs.Content>
-      </Tabs.Root>
+    <DialogContent onOpenAutoFocus={event => {
+      if (mobile && !selected) { event.preventDefault(); listTitle.current?.focus(); }
+    }} className="block h-[min(32rem,94dvh)] max-md:[&>button]:top-1.5 max-md:[&>button]:right-1 max-md:[&>button]:size-11 overflow-hidden rounded-3xl bg-background p-0 sm:max-w-md md:h-[min(36rem,94dvh)] md:max-w-[min(50rem,95vw)]">
+      <DialogDescription className="sr-only">Manage your account, bots and preferences.</DialogDescription>
+      {mobile ? <div className="flex h-full flex-col">
+        <DialogTitle ref={listTitle} tabIndex={-1} className={selected ? "sr-only" : "px-5 pt-5 pb-4 text-xl font-semibold tracking-tight outline-none"}>
+          <PenUnderline>Settings</PenUnderline>
+        </DialogTitle>
+        {selected ? <>
+          <div className="relative flex h-14 shrink-0 items-center justify-center border-b">
+            <Button variant="ghost" size="icon-lg" className="absolute left-1 size-11 rounded-full" disabled={busy}
+              aria-label="Back to settings" onClick={() => { lastRow.current = selected; select(undefined); }}>
+              <ChevronLeft className="size-5" />
+            </Button>
+            <h3 className="text-base font-semibold tracking-tight outline-none" tabIndex={-1}
+              ref={node => { if (node && lastRow.current) { node.focus(); lastRow.current = null; } }}>{sections[selected]}</h3>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{panels[selected]}</div>
+        </> : <nav aria-label="Settings" className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
+          <ul className="divide-y rounded-2xl border bg-sidebar px-3">
+            {keys.map(key => <li key={key}>
+              <button type="button" aria-label={sections[key]} className="flex min-h-[70px] focus-visible:-outline-offset-2 w-full items-center gap-3 rounded-lg px-1 text-left hover:bg-sidebar-accent/60 active:bg-sidebar-accent"
+                ref={node => { if (node && lastRow.current === key) { node.focus(); lastRow.current = null; } }}
+                onClick={() => { lastRow.current = key; select(key); }}>
+                <PenIcon name={key} className="size-5 shrink-0 text-(--print)" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-medium">{sections[key]}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{descriptions[key]}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>)}
+          </ul>
+        </nav>}
+      </div> : <Tabs.Root value={section} onValueChange={value => select(value as Section)} orientation="vertical"
+        className="flex h-full min-w-0">
+        <div className="w-48 shrink-0 border-r bg-sidebar p-3">
+          <DialogTitle className="px-3 pt-4 pb-7 text-lg font-semibold tracking-tight">
+            <PenUnderline>Settings</PenUnderline>
+          </DialogTitle>
+          <Tabs.List aria-label="Settings" className="grid gap-1">
+            {keys.map(key => <Tabs.Trigger key={key} value={key} disabled={busy && key !== section}
+              className="flex h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-sidebar-accent/60 active:bg-sidebar-accent disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm data-[state=active]:[&_svg]:text-(--print)">
+              <PenIcon name={key} className="size-[18px]" />{sections[key]}
+            </Tabs.Trigger>)}
+          </Tabs.List>
+        </div>
+        <div key={section} className="min-w-0 flex-1 overflow-y-auto overscroll-contain p-9 [scrollbar-width:thin]">
+          <h3 className="mb-6 text-2xl font-semibold tracking-tight">{sections[section]}</h3>
+          {keys.map(key => <Tabs.Content key={key} value={key}>{panels[key]}</Tabs.Content>)}
+        </div>
+      </Tabs.Root>}
     </DialogContent>
   </Dialog>;
 }
 
+/** The profile summary and full breakdown share one per-account snapshot. */
+function useUsage(api: ApiClient) {
+  return useQuery({
+    queryKey: ["usage"],
+    queryFn: ({signal}) => api.json<PlanUsage>("/usage", {signal}),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+
+export function WeeklyUsage({api}: {api: ApiClient}) {
+  const {data, isError} = useUsage(api);
+  return <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+    {data ? data.percent === null ? "Unlimited" : data.percent + "% used" : isError ? "Unavailable" : "…"}
+  </span>;
+}
+
 function UsagePanel({api}: {api: ApiClient}) {
-  const [usage, setUsage] = useState<PlanUsage>();
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        const data = await api.json<PlanUsage>("/usage", {signal: controller.signal});
-        setUsage(data);
-        setFailed(false);
-      } catch {
-        if (!controller.signal.aborted) setFailed(true);
-      }
-      if (!controller.signal.aborted) timer = setTimeout(refresh, 30_000);
-    }
-    void refresh();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [api]);
+  const {data, isError} = useUsage(api);
   return <>
-    {failed && <p role="alert" className="text-sm text-destructive">Couldn’t refresh usage. Retrying shortly.</p>}
-    {usage ? <Breakdown {...usage} /> : !failed && <p role="status">Loading usage…</p>}
+    {isError && <p role="alert" className="text-sm text-destructive">Couldn’t refresh usage. Retrying shortly.</p>}
+    {data ? <Breakdown {...data} /> : !isError && <p role="status">Loading usage…</p>}
   </>;
 }
 
@@ -102,7 +242,7 @@ function Breakdown(usage: PlanUsage) {
         : "No usage in the last 7 days."}</p>
     </section>
     {percent !== 0 && <section className="space-y-4 px-1">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">Last 7 days</h3>
         <div role="group" aria-label="Usage breakdown" className="flex rounded-full bg-muted p-1">
           {["By day", "By bot"].map((label, i) => <button key={label} aria-pressed={byBot === (i === 1)}

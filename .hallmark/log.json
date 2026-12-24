@@ -1,5 +1,14 @@
 [
   {
+    "date": "2026-12-24",
+    "macrostructure": "Workbench",
+    "theme": "Doodle",
+    "nav": "N3",
+    "footer": "Ft2",
+    "enrichment": "none",
+    "brief": "Browse a settings list on mobile or a side rail on desktop and import one or more assistants in one paste"
+  },
+  {
     "date": "2026-12-19",
     "macrostructure": "Narrative Workflow",
     "theme": "Doodle",
