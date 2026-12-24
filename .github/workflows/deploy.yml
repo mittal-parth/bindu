@@ -43,6 +43,7 @@ jobs:
             }
             case "$(cat "$RUNNER_TEMP/status")" in
               "$run $GITHUB_SHA passed") echo "Production verified at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+              "$run $GITHUB_SHA superseded") echo "Deployment skipped because main advanced past $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
               "$run $GITHUB_SHA failed") echo "Deployment failed. Inspect SSM command $command." >&2; exit 1 ;;
             esac
           done

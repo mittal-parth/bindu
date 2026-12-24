@@ -56,6 +56,7 @@ jobs:
       - run: pip install cfn-lint==1.61.0
       - run: cfn-lint -r ap-south-1 -t infra/pilot.yaml infra/deploy.yaml
       - run: PYTHONDONTWRITEBYTECODE=1 python deploy/prepare-env.test.py
+      - run: python deploy/deploy-status.test.py
       - run: bash deploy/rollout.test.sh
       - run: docker compose -f deploy/compose.yaml config --quiet
       - name: Validate production Compose configuration with synthetic values
