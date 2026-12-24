@@ -93,7 +93,8 @@ test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults
     const transit = await parsed<Bot>(await request("bots", "POST", {name: "Transit Planner", consultation: "Local transportation"}));
     const planner = await parsed<Bot>(await request("bots", "POST", {name: "Trip Planner"}));
     const path = `bots/${planner.id}/runs`;
-    const run = await parsed<Run>(await request(path, "POST", {prompt: "Ask Weather Planner for a sourced forecast for Lisbon, Portugal, tomorrow and ask Transit Planner how to get from Lisbon airport to the city center. Ask them at the same time and combine the answers."}));
+    const forecastDate = new Date(Date.now() + 86_400_000).toLocaleDateString("en-GB", {timeZone: "Europe/Lisbon", dateStyle: "long"});
+    const run = await parsed<Run>(await request(path, "POST", {prompt: `Ask Weather Planner for a sourced forecast for Lisbon, Portugal, for ${forecastDate} and ask Transit Planner how to get from Lisbon airport to the city center. Ask them at the same time and combine the answers.`}));
     const all = await events(await request(`${path}/${run.id}/events`));
     expect(all.at(-1)).toMatchObject({type: "status", status: "completed"});
     for (const bot of [weather, transit]) {
@@ -104,7 +105,7 @@ test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults
     expect(reply).toMatch(/https?:\/\//);
     expect(reply).toMatch(/metro|bus|subway|train/i);
     expect(await parsed<PlanUsage>(await request("usage"))).toMatchObject({bots: [expect.objectContaining({id: planner.id})]});
-    const followUp = await parsed<Run>(await request(path, "POST", {prompt: "I'm also planning to spend tomorrow outdoors in Porto, Portugal. Given the actual forecast for Porto, what should I pack?"}));
+    const followUp = await parsed<Run>(await request(path, "POST", {prompt: `I'm also planning to spend ${forecastDate} outdoors in Porto, Portugal. Given the actual forecast for Porto, what should I pack?`}));
     const automatic = await events(await request(`${path}/${followUp.id}/events`));
     expect(automatic.at(-1)).toMatchObject({type: "status", status: "completed"});
     expect(automatic).toContainEqual(expect.objectContaining({type: "consultation", consultation: expect.objectContaining({botId: weather.id, status: "completed"})}));
