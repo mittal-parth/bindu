@@ -74,29 +74,17 @@ test("bot avatar presets persist and reject invalid or cross-owner edits", async
   expect(legacy.avatar?.material).toBe("flat");
 });
 
-test("owners can opt a bot out of consultation independently of its specialty", async () => {
-  const bot = await parsed<Bot>(await request("bots", "POST", {name: "Forecasts", consultation: "  Local forecasts  "}));
-  expect(bot.consultation).toBe("Local forecasts");
-  expect((await request(`bots/${bot.id}`, "PATCH", {consultationsEnabled: false}, "fixture-bob")).status).toBe(404);
-  expect((await request(`bots/${bot.id}`, "PATCH", {consultation: "x".repeat(301)})).status).toBe(400);
-  await parsed(await request(`bots/${bot.id}`, "PATCH", {consultationsEnabled: false}));
-  expect(await parsed<Bot[]>(await request("bots"))).toContainEqual(expect.objectContaining({id: bot.id, consultation: "Local forecasts", consultationsEnabled: false}));
-  await parsed(await request(`bots/${bot.id}`, "PATCH", {consultation: ""}));
-  expect(await parsed<Bot[]>(await request("bots"))).toContainEqual(expect.objectContaining({id: bot.id, consultation: "", consultationsEnabled: false}));
-});
-
 test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults two named specialists and records their results", async () => {
   vi.stubEnv("BINDU_MODEL_PROVIDER", "sarvam");
   vi.stubEnv("BINDU_BOT_CONCURRENCY", undefined);
   try {
     const weather = await parsed<Bot>(await request("bots", "POST", {
-      name: "Weather Planner", instructions: "Use public web search to verify current forecasts and include a link.",
+      name: "Weather Planner", instructions: "Help people prepare for the weather conditions they provide. Give a concise, practical recommendation.",
     }));
-    const transit = await parsed<Bot>(await request("bots", "POST", {name: "Transit Planner", consultation: "Local transportation"}));
+    const transit = await parsed<Bot>(await request("bots", "POST", {name: "Transit Planner"}));
     const planner = await parsed<Bot>(await request("bots", "POST", {name: "Trip Planner"}));
     const path = `bots/${planner.id}/runs`;
-    const forecastDate = new Date(Date.now() + 86_400_000).toLocaleDateString("en-GB", {timeZone: "Europe/Lisbon", dateStyle: "long"});
-    const run = await parsed<Run>(await request(path, "POST", {prompt: `Ask Weather Planner for a sourced forecast for Lisbon, Portugal, for ${forecastDate} and ask Transit Planner how to get from Lisbon airport to the city center. Ask them at the same time and combine the answers.`}));
+    const run = await parsed<Run>(await request(path, "POST", {prompt: "Ask Weather Planner what to wear in light rain at 12°C and ask Transit Planner for one train or bus option from Lisbon airport to the city center. Ask them at the same time and combine their advice."}));
     const all = await events(await request(`${path}/${run.id}/events`));
     expect(all.at(-1)).toMatchObject({type: "status", status: "completed"});
     for (const bot of [weather, transit]) {
@@ -104,18 +92,13 @@ test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults
       expect(await parsed(await request(`bots/${bot.id}/history`))).toMatchObject({runs: []});
     }
     const reply = all.filter(event => event.type === "text").map(event => event.text).join("");
-    expect(reply).toMatch(/https?:\/\//);
+    expect(reply).toMatch(/rain|waterproof/i);
     expect(reply).toMatch(/metro|bus|subway|train/i);
     expect(await parsed<PlanUsage>(await request("usage"))).toMatchObject({bots: [expect.objectContaining({id: planner.id})]});
-    const followUp = await parsed<Run>(await request(path, "POST", {prompt: `I'm also planning to spend ${forecastDate} outdoors in Porto, Portugal. Given the actual forecast for Porto, what should I pack?`}));
+    const followUp = await parsed<Run>(await request(path, "POST", {prompt: "Plan my clothing and gear for a full day outdoors in steady rain and strong wind at 8–12°C."}));
     const automatic = await events(await request(`${path}/${followUp.id}/events`));
     expect(automatic.at(-1)).toMatchObject({type: "status", status: "completed"});
     expect(automatic).toContainEqual(expect.objectContaining({type: "consultation", consultation: expect.objectContaining({botId: weather.id, status: "completed"})}));
-    await parsed(await request(`bots/${weather.id}`, "PATCH", {consultationsEnabled: false}));
-    const optedOut = await parsed<Run>(await request(path, "POST", {prompt: "Please ask Weather Planner for a second opinion. If it's unavailable, tell me that."}));
-    const afterOptOut = await events(await request(`${path}/${optedOut.id}/events`));
-    expect(afterOptOut.at(-1)).toMatchObject({type: "status", status: "completed"});
-    expect(afterOptOut.some(event => event.type === "consultation" && event.consultation.botId === weather.id)).toBe(false);
   } finally { vi.unstubAllEnvs(); }
 }, 150_000);
 

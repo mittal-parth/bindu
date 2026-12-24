@@ -14,8 +14,8 @@ test("one chat asks two specialists at once and receives attributed results", as
   const models = createModels();
   models.setProvider(faux.provider);
   const targets = [
-    {id: "weather", name: "Weather Planner", instructions: "Forecast role", consultation: "Local forecasts"},
-    {id: "transit", name: "Transit Planner", instructions: "Transit role", consultation: "Service interruptions"},
+    {id: "weather", name: "Weather Planner", instructions: "Forecast role"},
+    {id: "transit", name: "Transit Planner", instructions: "Transit role"},
   ];
   const progress: Parameters<ConsultationHooks["progress"]>[0][] = [];
   let releaseWorkers!: () => void;
@@ -34,10 +34,17 @@ test("one chat asks two specialists at once and receives attributed results", as
     return fauxAssistantMessage(weather ? "Rain in the morning." : "The green line is closed.");
   };
   faux.setResponses([
-    fauxAssistantMessage(fauxToolCall("ask_bots", { assignments: [
-      {bot_id: "weather", task: "Check the forecast"},
-      {bot_id: "transit", task: "Check train closures"},
-    ]}), {stopReason: "toolUse"}),
+    ({messages}) => {
+      const transcript = JSON.stringify(messages);
+      expect(transcript).toContain("Weather Planner");
+      expect(transcript).toContain("Transit Planner");
+      expect(transcript).not.toContain("Forecast role");
+      expect(transcript).not.toContain("Transit role");
+      return fauxAssistantMessage(fauxToolCall("ask_bots", {assignments: [
+        {bot_id: "weather", task: "Check the forecast"},
+        {bot_id: "transit", task: "Check train closures"},
+      ]}), {stopReason: "toolUse"});
+    },
     work, work,
     ({messages}) => {
       const transcript = JSON.stringify(messages);
