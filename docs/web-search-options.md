@@ -21,7 +21,9 @@ requested sites. If the first result leaves a gap, Pi should refine the query.
 The browser tool checks the current turn's durable transcript for two distinct
 completed searches or a provider failure before starting a public research
 session. Tasks that need a screen or a signed-in account can open AgentCore
-directly. [Tool registry](../apps/api/src/pi.ts) · [Routing and search implementation](../apps/api/src/web-search.ts)
+directly. If public fallback has no usable URL and the user did not name a site,
+Bindu can search a fixed public search engine using a literal phrase from the
+request. [Tool registry](../apps/api/src/pi.ts) · [Routing and search implementation](../apps/api/src/web-search.ts)
 
 Tavily Basic returns up to five unique sources with bounded excerpts. Transient
 failures can retry within a 12-second deadline. A restart before Pi commits a
@@ -67,8 +69,9 @@ to the same official pages in those cases. [Python documentation](https://docs.p
 - Seven public lookups used Tavily without launching AgentCore. A standalone
   arithmetic request used neither tool.
 - Both fallback cases opened the requested site without approval after injected
-  search gaps or provider errors. The retry cases recovered after two injected
-  read failures.
+  search gaps or provider errors. A separate no-URL outage case used Google
+  in AgentCore and returned the official SQLite documentation link without
+  approval. The retry cases recovered after two injected read failures.
 - The live Google search returned a SQLite documentation link without an
   approval. The live form submission paused for approval and stopped on denial.
   The Chromium provider tests cover the verification challenge state.

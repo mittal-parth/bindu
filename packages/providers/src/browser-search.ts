@@ -30,6 +30,15 @@ export function requestedSearchUrl(prompt: string, url: URL) {
     requestedSearchSites(prompt).some(site => site.origin === url.origin);
 }
 
+/** A public fallback without a user-specified site starts on a fixed search route. */
+export function publicFallbackSearch(prompt: string, term: string) {
+  if (requestedSearchSites(prompt).length || !requestedTerm(prompt,term)) return;
+  const engine = searchEngines[0];
+  const url = new URL(engine.path,engine.origin);
+  url.searchParams.set("q",term);
+  return url;
+}
+
 /** Never source an automatic query from page content, a URL or part of a longer word. */
 export function requestedTerm(prompt: string, term: string) {
   if (sensitive.test(prompt) || !/^(?:\p{L}[\p{L}\p{N} -]{1,79}|\d{1,4}\p{L}[\p{L}\p{N}-]{0,19})$/u.test(term) || term.trim() !== term) return false;

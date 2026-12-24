@@ -212,13 +212,13 @@ export type BrowserHooks = ReturnType<typeof browserHooks>;
 export function browserExtension(hooks: BrowserHooks, searchAccess?: (context: Context) => ReturnType<typeof browserSearchAccess>) {
   return defineExtension({name:"bindu-browser",tools:[defineTool({
     name:"browser",
-    description:"Use a real website for browser-specific work or a public lookup that web_search could not answer. For a public lookup try web_search and refine it first. open(url) takes an exact URL from the user or search results. search(url,text) searches a user-specified site for a short literal term from the user, using the site's verified search route. search_all(text) searches supplied sites that need browser interaction. Use one action per round. Use snapshot for fresh references, click(ref) for links and controls, fill(ref,text), enter(ref), or scroll. Bindu handles approvals for consequential or ambiguous actions. screenshot saves a private image for the user. handoff pauses for manual sign-in, verification, or other private steps. Never request passwords in chat.",
+    description:"Use a real website for browser-specific work or a public lookup that web_search could not answer. For a public lookup try web_search and refine it first. open(url) takes an exact URL from the user or search results. search(url,text) searches a user-specified site for a short literal term from the user. For public fallback with no usable URL, use search(text) without url to open a public search engine. search_all(text) searches supplied sites that need browser interaction. Use one action per round. Use snapshot for fresh references, click(ref) for links and controls, fill(ref,text), enter(ref), or scroll. Bindu handles approvals for consequential or ambiguous actions. screenshot saves a private image for the user. handoff pauses for manual sign-in, verification, or other private steps. Never request passwords in chat.",
     parameters:obj({action:oneOf([...browserActions,"search_all"] as const),url:opt(str({maxLength:2048})),ref:opt(str({maxLength:10})),text:opt(str({maxLength:500}))}),
     executionMode:"sequential",
     replay:"unsafe",
     async execute(command, api, ctx) {
       const signal = await api.readSignal(browserSignal,"decision",ctx);
-      const access = signal?.kind !== "value" && (!hooks.started() || command.action === "open") ? await searchAccess?.(ctx) : undefined;
+      const access = signal?.kind !== "value" && (!hooks.started() || command.action === "open" || command.action === "search") ? await searchAccess?.(ctx) : undefined;
       if (access && !access.allowed && !hooks.started()) return {
         isError:true, output:[{type:"text",text:"Start with web_search. If its sources are insufficient, try a second distinct public query before opening the browser."}],
       };

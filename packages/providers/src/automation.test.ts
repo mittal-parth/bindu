@@ -179,6 +179,28 @@ test("only exact indexed public destinations open autonomously after fallback", 
   assert.deepEqual(opened,[sources[0]]);
 });
 
+test("public fallback can search with a literal user term when there is no site URL", async t => {
+  t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8"}]);
+  const opened: string[] = [];
+  const invoke = async (...args:string[]) => {
+    if (args[1] === "url") return opened.at(-1) ?? "https://www.google.com/";
+    if (args[0] === "snapshot") return JSON.stringify({data:{snapshot:"Results"}});
+    assert.equal(args[0],"open");
+    opened.push(args[1]);
+    return "";
+  };
+  const base = {prompt:"Find the official SQLite documentation link.",active:()=>true};
+  const command = {action:"search",text:"SQLite documentation"} as const;
+  await assert.rejects(operate(invoke,"s",{...base,command}));
+  await assert.rejects(operate(invoke,"s",{...base,command:{...command,text:"private page data"},research:true}));
+  await assert.rejects(operate(invoke,"s",{...base,command:{...command,url:"https://other.org/"},research:true}));
+  assert.deepEqual(opened,[]);
+  const result = await operate(invoke,"s",{...base,command,research:true});
+  const url = "https://www.google.com/search?q=SQLite+documentation";
+  assert.ok("page" in result && result.page?.searchUrl === key(url));
+  assert.deepEqual(opened,[url]);
+});
+
 test("human verification stops page actions and leaves a fresh snapshot for hand-back", async t => {
   t.mock.method(dns,"lookup",async()=>[{address:"8.8.8.8"}]);
   let snapshot = '- heading "Verify you are human" [ref=e1]\n- link "Next" [ref=e2]';

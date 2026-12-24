@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 import ipaddr from "ipaddr.js";
 import type { Page } from "playwright";
 import { key, ProviderError } from "./store.js";
-import { discoveredSearch, filterMetadata, requestedFilter, requestedSearchSites, requestedSearchUrl, requestedTerm, requestedUrls, sameSearch, searchMetadata, searchPagination, sensitive } from "./browser-search.js";
+import { discoveredSearch, filterMetadata, publicFallbackSearch, requestedFilter, requestedSearchSites, requestedSearchUrl, requestedTerm, requestedUrls, sameSearch, searchMetadata, searchPagination, sensitive } from "./browser-search.js";
 
 type Invoke = (...args: string[]) => Promise<string>;
 /** Attach only to the session Bindu started. Keep AWS credentials and CLI diagnostics out of logs. */
@@ -339,24 +339,27 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
   let searchUrl: string | undefined;
   if (!permit && (action === "scroll" || action === "snapshot" || action === "click")) searchUrl = request.page?.searchUrl;
   if (action === "search") {
-    const site = await searchSite(invoke,request);
-    if (permit || !text || !requestedTerm(prompt, text) || !browsingUrl(site) ||
-        !requestedSearchSites(prompt).some(token => token.href === site.href)) {
-      reject("Use a website and literal search terms supplied by the user.");
-    }
-    await publicPage(site.href);
-    if (!active()) reject("Run stopped.");
-    await invoke("open", site.href);
-    const home = await inspect(invoke,prompt);
-    if (home.page.verification) return {page:home.page,text:home.text};
-    const current = home.url;
-    if (current.origin === site.origin && browsingUrl(current) && active()) {
-      const metadata = JSON.parse(await invoke("eval", searchMetadata, "--json").catch(() => "{}")).data?.result;
-      route = discoveredSearch(current, metadata, text);
-    }
-    if (!route || changesState(route.pathname) || /%/.test(route.pathname) ||
-        (await invoke("get","url")).trim() !== current.href) {
-      return {page:home.page, text:"No verified search route. Use visible controls if appropriate. " + home.text};
+    if (permit || !text || !requestedTerm(prompt,text)) reject("Use a short literal search term supplied by the user.");
+    if (request.research && !command.url) route = publicFallbackSearch(prompt,text);
+    if (!route) {
+      const site = await searchSite(invoke,request);
+      if (!browsingUrl(site) || !requestedSearchSites(prompt).some(token => token.href === site.href)) {
+        reject("Use a website supplied by the user.");
+      }
+      await publicPage(site.href);
+      if (!active()) reject("Run stopped.");
+      await invoke("open", site.href);
+      const home = await inspect(invoke,prompt);
+      if (home.page.verification) return {page:home.page,text:home.text};
+      const current = home.url;
+      if (current.origin === site.origin && browsingUrl(current) && active()) {
+        const metadata = JSON.parse(await invoke("eval", searchMetadata, "--json").catch(() => "{}")).data?.result;
+        route = discoveredSearch(current, metadata, text);
+      }
+      if (!route || changesState(route.pathname) || /%/.test(route.pathname) ||
+          (await invoke("get","url")).trim() !== current.href) {
+        return {page:home.page, text:"No verified search route. Use visible controls if appropriate. " + home.text};
+      }
     }
     await publicPage(route.href);
     args = ["open", route.href];
@@ -368,7 +371,8 @@ export async function operate(invoke: Invoke, session: string, request: BrowserR
     if (request.page?.verification) reject("Approval expired because the page changed. No action taken.");
     if (!permit && request.research && !explicit && !indexed && !verifiedSearch) {
       const targets = [...requestedSearchSites(prompt).map(site=>site.href), ...request.sources ?? []].slice(0,5);
-      reject("Use an exact URL from the user request or web_search results for this lookup." + (targets.length ? " Try: " + JSON.stringify(targets) : ""));
+      reject("Use an exact URL from the user request or web_search results for this lookup." +
+        (targets.length ? " Try: " + JSON.stringify(targets) : " Use browser search with a short literal phrase from the user and omit url."));
     }
     if (permit || (!verifiedSearch && (!(explicit || indexed) || !browsingUrl(url)))) {
       const pending = review("Open a website in your saved browser?", url.href);

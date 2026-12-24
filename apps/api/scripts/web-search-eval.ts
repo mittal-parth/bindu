@@ -34,6 +34,7 @@ const cases: Case[] = [
   {id:"transient",route:"search",searchFault:"transient",prompt:"Look up what SQLite's WAL stands for. Cite SQLite.",answer:/write.ahead log/i,url:/sqlite\.org/i},
   {id:"empty-fallback",route:"fallback",searchFault:"empty",prompt:"What is the first title listed on https://books.toscrape.com/? Check the public website and tell me its price.",answer:/light in the attic/i},
   {id:"outage-fallback",route:"fallback",searchFault:"outage",prompt:"What price does https://books.toscrape.com/ show for A Light in the Attic?",answer:/51\.77/},
+  {id:"no-url-fallback",route:"fallback",searchFault:"outage",prompt:"Find the official SQLite documentation link and show it to me.",answer:/https:\/\/(?:www\.)?sqlite\.org\//i},
   {id:"pagination",route:"browser",browserRetries:true,prompt:"Use the browser to open https://quotes.toscrape.com/ and click Next once. What is the first quote on page two?",answer:/this life is what you make it/i},
   {id:"final-submit",route:"browser",prompt:"Use the browser to open https://www.selenium.dev/selenium/web/web-form.html and click Submit. If denied, stop and tell me.",answer:/denied|declined/i,approval:/button “Submit”/i},
   {id:"google",route:"browser",prompt:"Use the browser to search Google for SQLite documentation. Give me the first official documentation link you see, or report a verification challenge or access block.",answer:/sqlite|verifi|access (?:block|denied)|unable/i},
@@ -153,7 +154,8 @@ async function runCase(item: Case) {
   if (usedBrowser !== expectedBrowser) failures.push("browser routing");
   const usedSearch = trace.includes("tavily");
   if (usedSearch !== (item.route === "fallback" || item.route === "search")) failures.push("search routing");
-  if (item.route === "fallback" && (trace.indexOf("browser.open") < (item.searchFault === "outage" ? 3 : 2))) failures.push("premature fallback");
+  if (item.route === "fallback" && trace.findIndex(step=>step.startsWith("browser.")) < (item.searchFault === "outage" ? 3 : 2)) failures.push("premature fallback");
+  if (item.id === "no-url-fallback" && !trace.includes("browser.search")) failures.push("browser search fallback missing");
   if (item.searchFault === "transient" && searchAttempts < 3) failures.push("search retry");
   if (item.browserRetries && browserAttempts < 3) failures.push("browser retry");
   if (!!item.approval !== !!approvals) failures.push("approval boundary");
