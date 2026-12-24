@@ -54,7 +54,7 @@ From the development app, check that a real browser can sign into a dedicated te
 
 ## Automatic production deployments
 
-A push to `main` must pass both verification jobs. The production job calls [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) with only `id-token: write`. Pull requests run verification only. Main runs are serialized and GitHub can supersede pending runs. The host fetches the tip of main and rejects stale SHAs. Publish GitHub Releases manually for milestones.
+A push to `main` must pass both verification jobs. The production job calls [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) with only `id-token: write`. Pull requests run verification only. Main runs are serialized and GitHub can supersede pending runs. The host fetches the tip of main and skips deployment if the tested commit has been superseded. The workflow records the skip in its run summary. Publish GitHub Releases manually for milestones.
 
 The separate `bindu-github-deploy` CloudFormation stack in Mumbai uses [infra/deploy.yaml](../infra/deploy.yaml). Supply the matching `bindu-pilot` outputs as parameters (identifiers only). On initial setup, supply ExistingProviderArn if the account already has GitHub OIDC. Preview stack changes with CAPABILITY_IAM before applying. Update the stack separately when its template or host changes.
 
