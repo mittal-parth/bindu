@@ -73,6 +73,11 @@ def main() -> None:
         for key in ("TAVILY_API_KEY", "BINDU_VAPID_PRIVATE_KEY", "POSTHOG_PROJECT_TOKEN", "POSTHOG_REGION"):
             if key in secret:
                 values[key] = secret[key]
+        if "BINDU_BOT_CONCURRENCY" in secret:
+            concurrency = secret["BINDU_BOT_CONCURRENCY"]
+            if not isinstance(concurrency, str) or not re.fullmatch(r"(?:[1-9]|1[0-2])", concurrency):
+                raise ValueError("BINDU_BOT_CONCURRENCY must be a string from 1 to 12")
+            values["BINDU_BOT_CONCURRENCY"] = concurrency
         password_account = secret.get("BINDU_PASSWORD_TEST_ACCOUNT")
         if password_account is not None:
             if not isinstance(password_account, str) or not re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{64}", password_account):
