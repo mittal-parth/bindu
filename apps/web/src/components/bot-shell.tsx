@@ -332,7 +332,7 @@ export function BotShell({ account, clientAuth }: { account: Account; clientAuth
       <div className="mobile-dock flex shrink-0 items-center gap-3 p-3 md:mx-3 md:gap-2 md:px-0">
         {profile(false)}
         <ConnectionPanel api={api} />
-        <UpdateButton />
+        <UpdateButton checkOnOpen={sidebar} />
         <div className="flex min-w-0 flex-1 md:hidden">{search}</div>
       </div>
     </nav>

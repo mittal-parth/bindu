@@ -865,7 +865,7 @@ test.describe("mobile navigation", () => {
     }
     await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
-  test("a new web build offers an update beside Apps and protects hidden drafts", async ({ page, request }) => {
+  test("opening the mobile bot list checks for updates and protects hidden drafts", async ({ page, request }) => {
     const current = await request.get("/api/version");
     expect(current.headers()["cache-control"]).toContain("no-store");
     const { version } = await current.json();
@@ -879,13 +879,13 @@ test.describe("mobile navigation", () => {
     const draft = page.getByRole("textbox", { name: "Message" });
     await draft.fill("Remember to pack");
     const openList = page.getByRole("button", { name: "Open navigation" });
-    await openList.tap();
     const nav = page.getByRole("navigation", { name: "Bots" });
     const update = nav.getByRole("button", { name: "Update Bindu" });
-    await expect(update).toHaveCount(0);
+    const currentBot = nav.locator('a[aria-current="page"]');
+    await expect(page.getByRole("button", { name: "Update Bindu" })).toHaveCount(0);
 
     release = "next-build";
-    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    await openList.tap();
     await expect(update).toBeVisible();
     const apps = await nav.getByRole("button", { name: "Connections" }).boundingBox();
     expect(await update.boundingBox()).toMatchObject({ x: apps!.x + apps!.width + 12, y: apps!.y, width: 44 });
@@ -900,7 +900,8 @@ test.describe("mobile navigation", () => {
     await update.tap();
     await expect(page.getByRole("dialog")).toContainText("Send or clear");
     await page.getByRole("button", { name: "Got it" }).tap();
-    await nav.getByRole("link", { name: /Pocket planner/ }).tap();
+    await currentBot.tap();
+    await expect(page.getByRole("button", { name: "Update Bindu" })).toHaveCount(0);
     await expect(draft).toHaveValue("Remember to pack");
     await draft.clear();
     await openList.tap();
