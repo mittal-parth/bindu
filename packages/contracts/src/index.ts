@@ -4,12 +4,14 @@ import type { BotAvatar } from "./avatar.js";
 export type Bot = { id: string; name: string; instructions: string; createdAt: string; avatar?: BotAvatar };
 /** Only the owner’s bot list includes a bounded excerpt of the latest chat message. */
 export type BotListItem = Bot & { lastMessage?: string };
-export type RunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
+export type RunStatus = "queued" | "running" | "waiting" | "consulting" | "completed" | "failed" | "cancelled" | "interrupted";
 export const chatImageLimits = { count: 10, bytes: 5 * 1024 * 1024, types: ["image/jpeg", "image/png", "image/webp"] };
 /** A prompt belongs to the run itself. An assistant bubble starts at its first text event. */
 export type ReplyTarget = { runId: string; eventId?: number };
-export type ReplyQuote = ReplyTarget & { text: string };
-export type Run = { id: string; botId: string; prompt: string; replyTo?: ReplyQuote; imageIds?: string[]; status: RunStatus; createdAt: string };
+export type ReplyQuote = ReplyTarget & { text: string; sender?: string };
+/** A bot-authored turn keeps its sender and originating request in the receiving chat. */
+export type BotHandoff = { sourceRunId: string; sourceBotId: string; sourceBotName: string; taskId: string; deadline: number };
+export type Run = { id: string; botId: string; prompt: string; replyTo?: ReplyQuote; imageIds?: string[]; handoff?: BotHandoff; status: RunStatus; createdAt: string };
 /** Newly acknowledged turns stream from scratch. History pages include saved events. */
 export type ChatRun = Run & { scheduled?: boolean; events?: RunEvent[] };
 export type ChatPage = { runs: ChatRun[]; before?: string; previousCreatedAt?: string };
@@ -43,8 +45,8 @@ export type ScheduleReceipt = { scheduleId: string; occurrenceId: string; runId:
 export type BrowserSession = { id: string; runId: string; provider?: "agentcore"; status: "automating" | "taken-over" | "closed" | "expired" };
 export type Artifact = { id: string; runId: string; kind: "screenshot" | "replay"; contentType: string };
 export type BotScreen = { session?: BrowserSession; artifacts: Artifact[] };
-/** A specialist's activity in the originating chat. The specialist has a separate execution context. */
-export type BotConsultation = { id: number; botId: string; botName: string; status: "running" | "completed" | "failed" | "timed_out" };
+/** A specialist's activity in the originating chat, keyed by the recipient turn. */
+export type BotConsultation = { id: string | number; botId: string; botName: string; status: "queued" | "running" | "completed" | "failed" | "cancelled" | "timed_out" };
 export type RunEvent = { id: number; runId: string; at: string } & (
   | { type: "status"; status: RunStatus }
   | { type: "text"; text: string }

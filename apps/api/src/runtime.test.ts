@@ -11,7 +11,7 @@ import * as metering from "./usage.js";
 import * as pi from "./pi.js";
 import { registry } from "./actor.js";
 import { createHandler } from "./http.js";
-import type { Bot, Run, ReplyTarget, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
+import type { Bot, ChatPage, Run, ReplyTarget, RunEvent, Schedule, PlanUsage } from "@bindu/contracts";
 
 // Never contact a push provider from the local actor suite.
 vi.mock("web-push", async importOriginal => ({
@@ -57,6 +57,7 @@ const events = async (response: Response) => {
   expect(response.ok).toBeTruthy();
   return (await response.text()).split("\n").filter(line=>line.startsWith("data: ")).map(line=>JSON.parse(line.slice(6)) as RunEvent);
 };
+const replyText = (record: RunEvent[]) => record.filter(event => event.type === "text").map(event => event.text).join("");
 
 test("bot avatar presets persist and reject invalid or cross-owner edits", async () => {
   const avatar = {shape:"cat",color:"#ec4899",material:"fluffy"};
@@ -83,18 +84,49 @@ test.runIf(process.env.BINDU_SMOKE_BOT_CONSULTATIONS === "1")("live bot consults
     }));
     const transit = await parsed<Bot>(await request("bots", "POST", {name: "Transit Planner"}));
     const planner = await parsed<Bot>(await request("bots", "POST", {name: "Trip Planner"}));
+    const weatherPath = `bots/${weather.id}`;
+    const userInput = await parsed<Run>(await request(`${weatherPath}/runs`, "POST", {
+      prompt: "For this chat, the code for our raincoat is MOSS-729. Reply with OK.",
+    }));
+    expect((await events(await request(`${weatherPath}/runs/${userInput.id}/events`))).at(-1)).toMatchObject({type: "status", status: "completed"});
     const path = `bots/${planner.id}/runs`;
-    const run = await parsed<Run>(await request(path, "POST", {prompt: "Ask Weather Planner what to wear in light rain at 12°C and ask Transit Planner for one train or bus option from Lisbon airport to the city center. Ask them at the same time and combine their advice."}));
+    const run = await parsed<Run>(await request(path, "POST", {prompt: "Ask Weather Planner for the raincoat code it has in its chat and what to wear in light rain at 12°C. Ask Transit Planner for one train or bus option from Lisbon airport to the city center. Ask them at the same time and combine their advice, including the exact code."}));
+    const actor = client.owner.getOrCreate(["fixture-alice"]);
+    await expect.poll(async () => {
+      const record = await actor.events(planner.id, run.id, 0);
+      return record?.events.some(event => event.type === "consultation" && event.consultation.botId === weather.id && event.consultation.status === "running");
+    }, {timeout: 45_000}).toBe(true);
+    const humanFollowUp = await parsed<Run>(await request(`${weatherPath}/runs`, "POST", {
+      prompt: "Which other bot just asked you about the raincoat in this chat? Give its exact name.",
+    }));
+    expect(humanFollowUp.status).toBe("queued");
     const all = await events(await request(`${path}/${run.id}/events`));
     expect(all.at(-1)).toMatchObject({type: "status", status: "completed"});
+    const progress = all.flatMap(event => event.type === "consultation" ? [event.consultation] : []);
+    expect(new Set(progress.slice(0, progress.findIndex(item => item.status === "completed")).filter(item => item.status === "running").map(item => item.botId)))
+      .toEqual(new Set([weather.id, transit.id]));
     for (const bot of [weather, transit]) {
-      expect(all).toContainEqual(expect.objectContaining({type: "consultation", consultation: expect.objectContaining({botId: bot.id, status: "completed"})}));
-      expect(await parsed(await request(`bots/${bot.id}/history`))).toMatchObject({runs: []});
+      const done = progress.find(item => item.botId === bot.id && item.status === "completed");
+      expect(done).toBeDefined();
+      const history = await parsed<ChatPage>(await request(`bots/${bot.id}/history`));
+      const handoffs = history.runs.filter(item => item.handoff);
+      expect(handoffs).toEqual([expect.objectContaining({id: done?.id, status: "completed",
+        handoff: expect.objectContaining({sourceRunId: run.id, sourceBotId: planner.id, sourceBotName: planner.name}),
+      })]);
+      if (bot.id === weather.id) {
+        expect(history.runs.map(item => item.id)).toEqual([userInput.id, done?.id, humanFollowUp.id]);
+        expect(handoffs[0].prompt).not.toContain("MOSS-729");
+        expect(replyText(handoffs[0].events ?? [])).toContain("MOSS-729");
+      }
     }
-    const reply = all.filter(event => event.type === "text").map(event => event.text).join("");
-    expect(reply).toMatch(/rain|waterproof/i);
+    const reply = replyText(all);
+    expect(reply).toContain("MOSS-729");
     expect(reply).toMatch(/metro|bus|subway|train/i);
-    expect(await parsed<PlanUsage>(await request("usage"))).toMatchObject({bots: [expect.objectContaining({id: planner.id})]});
+    const weatherReply = await events(await request(`${weatherPath}/runs/${humanFollowUp.id}/events`));
+    expect(weatherReply.at(-1)).toMatchObject({type: "status", status: "completed"});
+    expect(replyText(weatherReply)).toContain("Trip Planner");
+    const usage = await parsed<PlanUsage>(await request("usage"));
+    expect("bots" in usage && usage.bots.map(bot => bot.id)).toEqual(expect.arrayContaining([planner.id, weather.id, transit.id]));
     const followUp = await parsed<Run>(await request(path, "POST", {prompt: "Plan my clothing and gear for a full day outdoors in steady rain and strong wind at 8–12°C."}));
     const automatic = await events(await request(`${path}/${followUp.id}/events`));
     expect(automatic.at(-1)).toMatchObject({type: "status", status: "completed"});

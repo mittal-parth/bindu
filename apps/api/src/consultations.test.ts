@@ -1,145 +1,90 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { createRegistry, Harness, MemoryStorage } from "@earendil-works/pi-durable";
+import { createRegistry, Harness, type LiveState } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { expect, test } from "vitest";
-import { setTimeout as wait } from "node:timers/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { consultationExtension, type ConsultationHooks } from "./consultations.js";
+import { admitHandoffs, batchReady, consultationExtension, consultationReady, consultationSignalKey, handoffBatch, handoffResults, resumeConsulting } from "./consultations.js";
+import { enqueue, newOwnerState, readHistory, resolveReply, setStatus } from "./state.js";
 
-test("one chat asks two specialists at once and receives attributed results", async () => {
-  const faux = fauxProvider();
-  const models = createModels();
-  models.setProvider(faux.provider);
-  const targets = [
-    {id: "weather", name: "Weather Planner", instructions: "Forecast role"},
-    {id: "transit", name: "Transit Planner", instructions: "Transit role"},
-  ];
-  const progress: Parameters<ConsultationHooks["progress"]>[0][] = [];
-  let releaseWorkers!: () => void;
-  const bothStarted = new Promise<void>(resolve => { releaseWorkers = resolve; });
-  const started = new Set<string>();
-  const work = async ({messages}: {messages: unknown[]}) => {
-    const transcript = JSON.stringify(messages);
-    const weather = transcript.includes("Forecast role");
-    expect(transcript).toContain(weather ? "Check the forecast" : "Check train closures");
-    expect(transcript).toContain(weather ? "Forecast role" : "Transit role");
-    expect(transcript).not.toContain("Plan Saturday in Lisbon");
-    expect(transcript).not.toContain("ask_bots");
-    started.add(weather ? "weather" : "transit");
-    if (started.size === 2) releaseWorkers();
-    await bothStarted;
-    return fauxAssistantMessage(weather ? "Rain in the morning." : "The green line is closed.");
-  };
-  faux.setResponses([
-    ({messages}) => {
-      const transcript = JSON.stringify(messages);
-      expect(transcript).toContain("Weather Planner");
-      expect(transcript).toContain("Transit Planner");
-      expect(transcript).not.toContain("Forecast role");
-      expect(transcript).not.toContain("Transit role");
-      return fauxAssistantMessage(fauxToolCall("ask_bots", {assignments: [
-        {bot_id: "weather", task: "Check the forecast"},
-        {bot_id: "transit", task: "Check train closures"},
-      ]}), {stopReason: "toolUse"});
-    },
-    work, work,
-    ({messages}) => {
-      const transcript = JSON.stringify(messages);
-      expect(transcript).toContain("Weather Planner");
-      expect(transcript).toContain("Rain in the morning.");
-      expect(transcript).toContain("Transit Planner");
-      expect(transcript).toContain("The green line is closed.");
-      return fauxAssistantMessage("Use the bus and pack a raincoat.");
-    },
-  ]);
-  const registry = createRegistry();
-  registry.install(consultationExtension({
-    targets: () => targets,
-    enabled: () => true,
-    deadline: Date.now() + 2_000,
-    acquire: async () => () => {},
-    progress: async event => { progress.push(event); return true; },
-  }));
-  const harness = await Harness.open(new MemoryStorage(), {models, registry}, context);
-  try {
-    const root = await harness.root(context, {agent: {model: {provider: faux.provider.id, modelId: faux.getModel().id}}});
-    const submission = await root.submit({type: "input", content: "Plan Saturday in Lisbon"}, context);
-    expect((await submission.wait(context)).status).toBe("done");
-    expect(started).toEqual(new Set(["weather", "transit"]));
-    expect(progress).toContainEqual(expect.objectContaining({botId: "weather", status: "completed"}));
-    expect(progress).toContainEqual(expect.objectContaining({botId: "transit", status: "completed"}));
-  } finally {
-    releaseWorkers();
-    await harness.close(context);
-  }
+const assignments = [
+  {bot_id: "weather", task: "Check conditions"},
+  {bot_id: "transit", task: "Suggest a route"},
+];
+
+function trip() {
+  const state = newOwnerState();
+  state.bots = [
+    {id: "trip", name: "Trip Planner"},
+    {id: "weather", name: "Weather Planner"},
+    {id: "transit", name: "Transit Planner"},
+  ].map(bot => ({...bot, instructions: "", createdAt: "2026-06-25T00:00:00Z"}));
+  state.botEngines = {trip: "sarvam", weather: "sarvam", transit: "sarvam"};
+  const source = enqueue(state, "trip", "Plan the trip");
+  setStatus(state, source, "running");
+  return {state, source};
+}
+
+test("a handoff is queued in the receiving chat with a durable link and sender", () => {
+  const {state, source} = trip();
+  const previous = enqueue(state, "weather", "Earlier context");
+  const batch = admitHandoffs(state, source, "ask", assignments);
+  if ("error" in batch) throw new Error(batch.error);
+  expect(batch.created).toBe(true);
+  const human = enqueue(state, "weather", "New user message");
+  const weather = batch.runs[0];
+  expect(readHistory(state, "weather")?.runs.map(run => run.id)).toEqual([previous.id, weather.id, human.id]);
+  expect(weather).toMatchObject({status: "queued", prompt: "Check conditions", handoff: {
+    sourceRunId: source.id, sourceBotId: "trip", sourceBotName: "Trip Planner", taskId: "ask",
+  }});
+  expect(resolveReply(state, "weather", {runId: weather.id})).toMatchObject({sender: "Trip Planner", text: weather.prompt});
+  expect(resolveReply(state, "transit", {runId: weather.id})).toBeUndefined();
+  expect(admitHandoffs(state, source, "ask", assignments)).toEqual({created: false, runs: batch.runs});
 });
 
-test("a specialist deadline preserves another specialist's completed answer", async () => {
-  const faux = fauxProvider();
-  const models = createModels();
-  models.setProvider(faux.provider);
-  const targets = [
-    {id: "fast", name: "Transit", instructions: "Transit specialist"},
-    {id: "slow", name: "Weather", instructions: "Weather specialist"},
-  ];
-  const progress: Parameters<ConsultationHooks["progress"]>[0][] = [];
-  let cancelled = false;
-  const report = async ({messages}: {messages: unknown[]}, options?: {signal?: AbortSignal}) => {
-    if (JSON.stringify(messages).includes("Transit specialist")) return fauxAssistantMessage("Take the metro.");
-    await wait(2000, undefined, {signal: options?.signal}).catch(() => { cancelled = true; });
-    return fauxAssistantMessage("Too late.");
-  };
-  faux.setResponses([
-    fauxAssistantMessage(fauxToolCall("ask_bots", {assignments: [
-      {bot_id: "fast", task: "Suggest a route"}, {bot_id: "slow", task: "Check conditions"},
-    ]}), {stopReason: "toolUse"}),
-    report, report,
-    ({messages}) => {
-      expect(JSON.stringify(messages)).toContain("Take the metro.");
-      expect(JSON.stringify(messages)).toContain("ran out of time");
-      return fauxAssistantMessage("Take the metro. Weather could not be verified.");
-    },
+test("the source resumes at the deadline with replies from bots that finished", () => {
+  const {state, source} = trip();
+  const batch = admitHandoffs(state, source, "ask", assignments);
+  if ("error" in batch) throw new Error(batch.error);
+  const [weather, transit] = batch.runs;
+  setStatus(state, source, "consulting");
+  setStatus(state, transit, "completed");
+  state.handoffReplies = {[transit.id]: "Take the bus."};
+  expect(resumeConsulting(state, source)).toEqual(weather.handoff);
+  expect(source.status).toBe("consulting");
+  resumeConsulting(state, source, "ask", weather.handoff?.deadline);
+  expect(source.status).toBe("queued");
+  expect(weather.status).toBe("interrupted");
+  expect(handoffResults(state, batch.runs)).toEqual([
+    expect.objectContaining({bot: "Weather Planner", status: "interrupted"}),
+    {bot: "Transit Planner", status: "completed", answer: "Take the bus."},
   ]);
-  const registry = createRegistry();
-  registry.install(consultationExtension({
-    targets: () => targets, enabled: () => true, deadline: Date.now() + 400,
-    acquire: async () => () => {},
-    progress: async event => { progress.push(event); return true; },
-  }));
-  const harness = await Harness.open(new MemoryStorage(), {models, registry}, context);
-  try {
-    const root = await harness.root(context, {agent: {model: {provider: faux.provider.id, modelId: faux.getModel().id}}});
-    const submission = await root.submit({type: "input", content: "Plan the route"}, context);
-    expect((await submission.wait(context)).status).toBe("done");
-    expect(progress).toContainEqual(expect.objectContaining({botId: "fast", status: "completed"}));
-    expect(progress).toContainEqual(expect.objectContaining({botId: "slow", status: "timed_out"}));
-    expect(cancelled).toBe(true);
-  } finally { await harness.close(context); }
 });
 
-test("reopening a turn recovers the same unfinished specialist and its sibling's answer", async () => {
+test("parallel chats cannot form a cycle while waiting for one another", () => {
+  const {state, source} = trip();
+  const weather = enqueue(state, "weather", "Plan a rain day");
+  const transit = enqueue(state, "transit", "Plan a route");
+  setStatus(state, weather, "running");
+  setStatus(state, transit, "running");
+  expect(admitHandoffs(state, source, "trip-ask", [assignments[0]])).toHaveProperty("runs");
+  expect(admitHandoffs(state, weather, "weather-ask", [assignments[1]])).toHaveProperty("runs");
+  expect(admitHandoffs(state, transit, "transit-ask", [{bot_id: "trip", task: "Suggest a destination"}])).toHaveProperty("error");
+  expect(admitHandoffs(state, transit, "foreign-ask", [{bot_id: "foreign", task: "Suggest a destination"}])).toHaveProperty("error");
+});
+
+test("a Pi turn resumes a persisted batch after reopening without sending it twice", async () => {
+  const {state, source} = trip();
   const faux = fauxProvider();
   const models = createModels();
   models.setProvider(faux.provider);
-  const targets = [
-    {id: "weather", name: "Weather", instructions: "Weather specialist"},
-    {id: "transit", name: "Transit", instructions: "Transit specialist"},
-  ];
-  const progress: Parameters<ConsultationHooks["progress"]>[0][] = [];
-  let weatherAttempts = 0;
-  const report = async ({messages}: {messages: unknown[]}, options?: {signal?: AbortSignal}) => {
-    if (JSON.stringify(messages).includes("Transit specialist")) return fauxAssistantMessage("Take the bus.");
-    if (++weatherAttempts === 1) await wait(4000, undefined, {signal: options?.signal}).catch(() => {});
-    return fauxAssistantMessage("Pack a raincoat.");
-  };
   faux.setResponses([
-    fauxAssistantMessage(fauxToolCall("ask_bots", {assignments: [
-      {bot_id: "weather", task: "Check conditions"}, {bot_id: "transit", task: "Suggest a route"},
-    ]}), {stopReason: "toolUse"}),
-    report, report, report,
+    ({messages}) => {
+      expect(JSON.stringify(messages)).toContain("Weather Planner");
+      return fauxAssistantMessage(fauxToolCall("ask_bots", {assignments}), {stopReason: "toolUse"});
+    },
     ({messages}) => {
       expect(JSON.stringify(messages)).toContain("Take the bus.");
       expect(JSON.stringify(messages)).toContain("Pack a raincoat.");
@@ -147,33 +92,53 @@ test("reopening a turn recovers the same unfinished specialist and its sibling's
     },
   ]);
   const registry = createRegistry();
+  let admitted = 0;
   registry.install(consultationExtension({
-    targets: () => targets, enabled: () => true, deadline: Date.now() + 4000,
-    acquire: async () => () => {},
-    progress: async event => { progress.push(event); return true; },
+    targets: () => state.bots.slice(1),
+    enabled: () => true,
+    ready: taskId => batchReady(handoffBatch(state, source.id, taskId)),
+    async dispatch(taskId, requests) {
+      const batch = admitHandoffs(state, source, taskId, requests);
+      if ("error" in batch) return batch.error;
+      if (batch.created) admitted++;
+      return handoffResults(state, batch.runs);
+    },
   }));
   const directory = await mkdtemp(join(tmpdir(), "bindu-consultations-"));
   const open = async () => Harness.open(await openNodeSqliteStorage(join(directory, "chat.sqlite")), {models, registry}, context);
-  const ask = async (harness: Harness) => {
-    const root = await harness.root(context, {agent: {model: {provider: faux.provider.id, modelId: faux.getModel().id}}});
-    return root.submit({type: "input", content: "Plan the trip", requestId: "trip"}, context);
-  };
+  const rootFor = (harness: Harness) => harness.root(context, {agent: {model: {provider: faux.provider.id, modelId: faux.getModel().id}}});
+  const input = {type: "input" as const, content: source.prompt, requestId: source.id};
   try {
     const first = await open();
     try {
-      await ask(first);
-      await expect.poll(() => ({weatherAttempts, transitDone: progress.some(event => event.botId === "transit" && event.status === "completed")}))
-        .toEqual({weatherAttempts: 1, transitDone: true});
+      const root = await rootFor(first);
+      const watch = await root.watch(context);
+      watch.start(async () => {});
+      try {
+        await root.submit(input, context);
+        await expect.poll(() => (watch.value.docs["pi.live"] as LiveState | undefined)?.tools?.[0]?.status).toBe("sleeping");
+      } finally { await watch.stop(); }
     } finally { await first.close(context); }
 
+    setStatus(state, source, "consulting");
+    const [weather, transit] = handoffBatch(state, source.id);
+    state.handoffReplies = {[weather.id]: "Pack a raincoat.", [transit.id]: "Take the bus."};
+    setStatus(state, weather, "completed");
+    setStatus(state, transit, "completed");
+    resumeConsulting(state, source);
+    setStatus(state, source, "running");
     const resumed = await open();
     try {
-      expect((await (await ask(resumed)).wait(context)).status).toBe("done");
-      for (const {id} of targets) {
-        const relevant = progress.filter(event => event.botId === id);
-        expect(new Set(relevant.map(event => event.id)).size).toBe(1);
-        expect(relevant.at(-1)?.status).toBe("completed");
-      }
+      const root = await rootFor(resumed);
+      const watch = await root.watch(context);
+      try {
+        const submission = await root.submit(input, context);
+        const slot = (watch.value.docs["pi.live"] as LiveState).tools?.[0];
+        if (!slot?.taskId) throw new Error("Missing saved task");
+        await resumed.signal(slot.taskId, consultationReady, consultationSignalKey, true, context);
+        expect((await submission.wait(context)).status).toBe("done");
+        expect(admitted).toBe(1);
+      } finally { await watch.stop(); }
     } finally { await resumed.close(context); }
   } finally { await rm(directory, {recursive: true, force: true}); }
-}, 7000);
+});

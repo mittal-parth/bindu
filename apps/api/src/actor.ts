@@ -10,13 +10,13 @@ import type { ManagedApp, QuestionAnswer, Bot, BotListItem, BrowserSession, Arti
 import { suggestedAvatar, defaultAvatar, type BotAvatar } from "@bindu/contracts/avatar";
 import type { AssistantImportInput, AssistantImportResult } from "@bindu/contracts/grok";
 import { AssistantImportError, importLimits, planAssistantImport } from "./grok-import.js";
-import { answerQuestion, pendingQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, botPreviews, newOwnerState, readHistory, readEvents, resolveReply, runConsultations, setStatus, terminal } from "./state.js";
+import { answerQuestion, pendingQuestion, botScreen, decideApproval, dispatchOccurrence, emit, enqueue, botPreviews, newOwnerState, readHistory, readEvents, resolveReply, setStatus, terminal } from "./state.js";
 
 import { createSchedule, updateSchedule, deleteSchedule, listSchedules, reconcileSchedules, scheduleCommand, demoSchedule, scheduleInput } from "./schedules.js";
 import type { z } from "zod";
 import { hasAllowance, usageMeter, usageSnapshot, limitMessage, settleUsage, weeklyLimit, type UsageBuffer } from "./usage.js";
 import { runPiTurn, recoverUsage } from "./pi.js";
-import { consultationConcurrency, maxConsultationsPerTurn } from "./consultations.js";
+import { admitHandoffs, batchReady, consultationConcurrency, handoffBatch, handoffResults, resumeConsulting } from "./consultations.js";
 import { readMemory, replaceMemory, setMemoryEnabled, updateMemory, type MemoryAction } from "./memory.js";
 import { captureMemory, captureStart, captureTiming, uncaptured } from "./memory-capture.js";
 import { completeFlash, type receiptFor } from "./sarvam.js";
@@ -48,7 +48,7 @@ function finishUsage(c: {
     recover:(botId, base) => {
       // A delayed repair must stop at the next turn, even if this bot has kept chatting.
       const next = c.state.runs.find(run => run.botId === botId && c.state.baseByRun[run.id] > base);
-      return recoverUsage(c.db, botId, base, next && c.state.baseByRun[next.id], [...runConsultations(c.state, runId).keys()]);
+      return recoverUsage(c.db, botId, base, next && c.state.baseByRun[next.id]);
     },
     save:() => c.saveState({immediate:true}),
     schedule:(delay, next) => c.schedule.after(delay, "retryUsage", runId, next),
@@ -104,6 +104,10 @@ export const owner = actor({
       const status = replayable ? "queued" : "interrupted";
       setStatus(c.state, run, status);
       c.log.info({msg:"Run recovered after Actor wake",runId:run.id,status});
+    }
+    for (const run of c.state.runs) {
+      const pending = resumeConsulting(c.state, run);
+      if (pending) await c.schedule.after(Math.max(1, pending.deadline - Date.now()), "expireHandoffs", run.id, pending.taskId);
     }
     for (const [id, pending] of Object.entries(c.state.usagePending)) {
       if (c.state.runs.some(run => run.id === id && run.status === "queued")) continue;
@@ -296,12 +300,30 @@ export const owner = actor({
       await armPush(c);
       await c.schedule.after(10,"pump");
     },
+    expireHandoffs: async (c, runId: string, taskId: string) => {
+      const run = c.state.runs.find(item => item.id === runId);
+      if (!run || run.status !== "consulting") return;
+      const pending = resumeConsulting(c.state, run, taskId);
+      if (pending) await c.schedule.after(Math.max(1, pending.deadline - Date.now()), "expireHandoffs", run.id, taskId);
+      if (c.state.runs.some(item => item.id === runId && item.status === "queued")) {
+        await c.saveState({immediate: true});
+        await c.schedule.after(10, "pump");
+      }
+    },
     cancel: async (c, botId: string, runId: string) => {
       const run = c.state.runs.find((item) => item.botId === botId && item.id === runId);
       if (!run || terminal(run.status) || c.vars.decidingRuns[runId]) return null;
+      for (const recipient of handoffBatch(c.state, run.id)) {
+        if (!terminal(recipient.status)) setStatus(c.state, recipient, "cancelled");
+      }
       setStatus(c.state, run, "cancelled");
+      if (run.handoff) {
+        const source = c.state.runs.find(item => item.id === run.handoff?.sourceRunId);
+        if (source) resumeConsulting(c.state, source, run.handoff.taskId);
+      }
       if (!c.vars.activeBots[botId]) await finishBrowser(c.state,run,c.key[0],configuredBrowser());
       c.log.info({msg:"Run ended",runId:run.id,status:"cancelled"});
+      await c.saveState({immediate: true});
       await c.schedule.after(10, "pump");
       return run;
     },
@@ -397,15 +419,33 @@ export const owner = actor({
       return receipt;
     },
     pump: async (c) => {
-      const run = c.state.runs.find((candidate) => candidate.status === "queued" && !c.vars.activeBots[candidate.botId] &&
-        !c.state.runs.some((other) => other.botId === candidate.botId && ["running", "waiting"].includes(other.status)));
+      const blocked = new Set(c.state.runs.filter(run => ["running", "waiting", "consulting"].includes(run.status)).map(run => run.botId));
+      const run = c.state.runs.find(candidate => {
+        if (candidate.status !== "queued" || blocked.has(candidate.botId)) return false;
+        // A peer message takes its place in this chat's existing queue.
+        blocked.add(candidate.botId);
+        if (c.vars.activeBots[candidate.botId]) return false;
+        if (!candidate.handoff || candidate.handoff.deadline <= Date.now()) return true;
+        if (c.vars.activeConsultations >= consultationConcurrency()) return false;
+        const limit = weeklyLimit();
+        return limit === null || !hasAllowance(c.state, c.vars.usageBuffer, limit) ||
+          hasAllowance(c.state, c.vars.usageBuffer, limit - c.vars.activeConsultations * consultationInFlightTokens);
+      });
       if (!run) return;
-      const consultationDeadline = Date.now() + runActionTimeoutMs - 30_000;
       let meter: ReturnType<typeof usageMeter> | undefined;
       c.vars.activeBots[run.botId]=true;
+      if (run.handoff) c.vars.activeConsultations++;
       setStatus(c.state, run, "running");
       try {
         await c.saveState({ immediate: true });
+        if (run.handoff) {
+          if (run.handoff.deadline <= Date.now()) {
+            emit(c.state, run.id, {type: "error", message: "This bot-to-bot request timed out."});
+            setStatus(c.state, run, "interrupted");
+            return;
+          }
+          if (c.state.runs.some(item => item.status === "queued" && item.botId !== run.botId)) await c.schedule.after(10, "pump");
+        }
         const engine = c.state.botEngines[run.botId];
         if (engine !== configuredEngine()) {
           emit(c.state, run.id, {type:"error",message:"This bot belongs to a different configured harness; create a new bot or restore its harness."});
@@ -416,21 +456,20 @@ export const owner = actor({
         for (const event of c.state.events) {
           if (event.runId === run.id && event.type === "answer") answers.set(event.questionId, event.answer);
         }
-        const schedule = answers.size || run.imageIds?.length ? undefined : await scheduleCommand(c, run.botId, run.prompt) ?? (engine === "fixture" ? await demoSchedule(c, run.botId, run.prompt) : undefined);
+        const schedule = run.handoff || answers.size || run.imageIds?.length ? undefined : await scheduleCommand(c, run.botId, run.prompt) ?? (engine === "fixture" ? await demoSchedule(c, run.botId, run.prompt) : undefined);
         if (run.status !== "running") return;
         if (schedule !== undefined) {
           emit(c.state, run.id, {type:"text",text:schedule});
           setStatus(c.state, run, "completed");
         } else if (engine === "sarvam") {
           const bot = c.state.bots.find(item => item.id === run.botId)!;
-          const apps = configuredConnections();
+          const apps = run.handoff ? undefined : configuredConnections();
           const ownerId = c.key[0];
           meter = usageMeter(c.state, c.vars.usageBuffer, run.id, bot.id);
-          const consultations = runConsultations(c.state, run.id);
           if (c.state.baseByRun[run.id] !== undefined) {
             // Restore already billed tool rounds before a resumed turn requests another call.
             try {
-              c.vars.usageBuffer[run.id] = await recoverUsage(c.db, bot.id, c.state.baseByRun[run.id], undefined, [...consultations.keys()]);
+              c.vars.usageBuffer[run.id] = await recoverUsage(c.db, bot.id, c.state.baseByRun[run.id]);
             } catch {
               meter.reconcile = true;
               c.log.warn({msg:"UsageAccountingRetry", runId:run.id});
@@ -443,37 +482,22 @@ export const owner = actor({
             setStatus(c.state, run, "failed");
             return;
           }
-          const service = configuredBrowser();
-          const memory = (await readMemory(c.kv)).enabled ? memoryHooks(c.kv) : undefined;
+          const service = run.handoff ? undefined : configuredBrowser();
+          const memory = !run.handoff && (await readMemory(c.kv)).enabled ? memoryHooks(c.kv) : undefined;
           const outcome = await runPiTurn({
             memory,
             browser: service && browserHooks(service,ownerId,c.state,run,()=>c.saveState({immediate:true})),
-            consultations: {
-              targets: () => c.state.bots.filter(target => target.id !== bot.id && c.state.botEngines[target.id] === engine),
-              deadline: consultationDeadline,
-              acquire: async signal => {
-                const concurrency = consultationConcurrency();
-                const limit = weeklyLimit();
-                while (true) {
-                  signal.throwIfAborted();
-                  if (run.status !== "running" || !hasAllowance(c.state, c.vars.usageBuffer, limit)) throw new Error("Consultation unavailable");
-                  // Queued specialists share the owner's slots and leave headroom for calls still in flight.
-                  const headroom = limit === null ? null : limit - c.vars.activeConsultations * consultationInFlightTokens;
-                  if (c.vars.activeConsultations < concurrency && hasAllowance(c.state, c.vars.usageBuffer, headroom)) break;
-                  await wait(50, undefined, {signal});
+            consultations: run.handoff ? undefined : {
+              targets: () => c.state.bots.flatMap(target => target.id !== bot.id && c.state.botEngines[target.id] === engine ? [{id: target.id, name: target.name}] : []),
+              ready: taskId => batchReady(handoffBatch(c.state, run.id, taskId)),
+              dispatch: async (taskId, assignments) => {
+                const batch = admitHandoffs(c.state, run, taskId, assignments);
+                if ("error" in batch) return batch.error;
+                if (batch.created) {
+                  await c.saveState({immediate: true});
+                  await c.schedule.after(10, "pump");
                 }
-                c.vars.activeConsultations++;
-                return () => { c.vars.activeConsultations--; };
-              },
-              progress: async consultation => {
-                if (run.status !== "running") return false;
-                const previous = consultations.get(consultation.id);
-                if (!previous && (consultation.status !== "running" || consultations.size >= maxConsultationsPerTurn)) return false;
-                if (previous && (previous.status === consultation.status || previous.status !== "running")) return true;
-                consultations.set(consultation.id, consultation);
-                emit(c.state, run.id, {type: "consultation", consultation});
-                await c.saveState({immediate: true});
-                return true;
+                return handoffResults(c.state, batch.runs);
               },
             },
             meter, answers, ownerId, db:c.db, bot:{...bot}, run:{...run},
@@ -489,7 +513,8 @@ export const owner = actor({
               emit(c.state,run.id,{type:"text",text});
               await c.saveState({immediate:true});
             },
-            cancelled:()=>run.status==="cancelled",
+            handoffReply: run.handoff ? text => { (c.state.handoffReplies ??= {})[run.id] = text; } : undefined,
+            cancelled:()=>run.status!=="running",
             schedule:async command=>{
               if(run.status!=="running")return "Run is no longer active";
               const result=await scheduleCommand(c,run.botId,command);
@@ -499,6 +524,12 @@ export const owner = actor({
             apps: apps?.catalog ? apps : undefined,
           });
           if(run.status!=="running")return;
+          if (typeof outcome === "object" && "consultationTask" in outcome) {
+            setStatus(c.state, run, "consulting");
+            const pending = resumeConsulting(c.state, run, outcome.consultationTask);
+            if (pending) await c.schedule.after(Math.max(1, pending.deadline - Date.now()), "expireHandoffs", run.id, pending.taskId);
+            return;
+          }
           if (typeof outcome === "object" && "task" in outcome) {
             parkBrowser(c.state,run,outcome);
             await c.schedule.after(300_000,"expireBrowser",run.id,outcome.task);
@@ -581,6 +612,10 @@ export const owner = actor({
       } finally {
         // An immediate answer resumes the same run. Keep its usage buffer until settlement finishes.
         try {
+          if (run.handoff && terminal(run.status)) {
+            const source = c.state.runs.find(item => item.id === run.handoff?.sourceRunId);
+            if (source) resumeConsulting(c.state, source, run.handoff.taskId);
+          }
           if (terminal(run.status) && c.state.browsing?.[run.id]) await finishBrowser(c.state,run,c.key[0],configuredBrowser());
           if (terminal(run.status)) c.log.info({msg:"Run ended",runId:run.id,status:run.status});
           await c.saveState({ immediate: true });
@@ -588,6 +623,7 @@ export const owner = actor({
           if (meter) await finishUsage(c, run.id, 0, meter.reconcile);
         } finally {
           delete c.vars.activeBots[run.botId];
+          if (run.handoff) c.vars.activeConsultations--;
         }
         if (c.state.runs.some((item) => item.status === "queued")) await c.schedule.after(10, "pump");
       }

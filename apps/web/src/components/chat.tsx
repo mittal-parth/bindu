@@ -294,12 +294,12 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
   for (const approval of Object.values(overrides ?? {})) if (approvals.get(approval.id)?.status === "pending") approvals.set(approval.id, approval);
   const errors = events.flatMap((event) => event.type === "error" ? [event.message] : []);
   const terminal = terminalStatuses.has(currentStatus);
-  const consultations = new Map<number, BotConsultation>();
+  const consultations = new Map<BotConsultation["id"], BotConsultation>();
   for (const event of events) if (event.type === "consultation") consultations.set(event.consultation.id, event.consultation);
   const specialists = [...consultations.values()];
   const formatBots = (items: BotConsultation[]) => new Intl.ListFormat().format([...new Set(items.map(item => item.botName))]);
   const sources = specialists.filter(item => item.status === "completed");
-  const pendingSpecialists = specialists.filter(item => item.status === "running");
+  const pendingSpecialists = specialists.filter(item => item.status === "queued" || item.status === "running");
   const attribution = specialists.length > 0 && <p className="-mb-2 text-xs text-muted-foreground" data-testid="bot-attribution" aria-live="polite">
     {sources.length ? `With input from ${formatBots(sources)}` : terminal || !pendingSpecialists.length ? `Asked ${formatBots(specialists)}` : `Asking ${formatBots(pendingSpecialists)}…`}
   </p>;
@@ -316,18 +316,22 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
   }
   return <article id={`run-${run.id}`} className="flex scroll-mt-4 flex-col gap-4">
     {startsGroup(run.createdAt, previousAt) && <time dateTime={run.createdAt} className="self-center text-xs text-muted-foreground">{messageTime(run.createdAt)}</time>}
-    {!run.scheduled && <ChatMessage sender="You" at={run.createdAt} quote={{runId:run.id, text:run.prompt}} onReply={onReply}>
-      {run.replyTo && <ReplyPreview quote={run.replyTo} botName={bot.name} />}
-      {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
-        {run.imageIds.map((id,index) => {
-          const path = `${botPath(bot.id)}/images/${id}`;
-          return <button key={id} type="button" className="size-24 overflow-hidden" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
-            <PrivateImage api={api} path={path} label={`Attachment ${index+1}`} className="size-24 rounded-lg object-cover" />
-          </button>;
-        })}
-      </div>}
-      {run.prompt && <span>{run.prompt}</span>}
-    </ChatMessage>}
+    {!run.scheduled && <Fragment>
+      {run.handoff && <p className="-mb-2 self-start text-xs text-muted-foreground" data-testid="handoff-sender">From {run.handoff.sourceBotName}</p>}
+      <ChatMessage sender={run.handoff?.sourceBotName ?? "You"} at={run.createdAt}
+        quote={{runId:run.id, text:run.prompt, sender:run.handoff?.sourceBotName}} onReply={onReply}>
+        {run.replyTo && <ReplyPreview quote={run.replyTo} botName={bot.name} />}
+        {run.imageIds && <div className="flex flex-wrap justify-end gap-2">
+          {run.imageIds.map((id,index) => {
+            const path = `${botPath(bot.id)}/images/${id}`;
+            return <button key={id} type="button" className="size-24 overflow-hidden" aria-label={`Open image ${index+1}`} onClick={() => onImage(path)}>
+              <PrivateImage api={api} path={path} label={`Attachment ${index+1}`} className="size-24 rounded-lg object-cover" />
+            </button>;
+          })}
+        </div>}
+        {run.prompt && <span>{run.prompt}</span>}
+      </ChatMessage>
+    </Fragment>}
     {parts.map((part, index) => "text" in part ? <Fragment key={part.eventId}>
       {index === lastReply && attribution}
       <ChatMessage sender={bot.name} at={part.at ?? run.createdAt} quote={{runId:run.id, eventId:part.eventId, text:part.text}} onReply={onReply}>
@@ -354,8 +358,8 @@ const RunCard = memo(function RunCard({ api, bot, run, onImage, onScreen, onRepl
     {connection === "connecting" && terminal && !parts.length && <p className="chat-loading text-xs text-muted-foreground">Loading reply…</p>}
     {(errors.length > 0 || failure || actionError) && <div role="alert" className="text-sm text-destructive">{[...errors, failure, actionError].filter(Boolean).join(" ")}</div>}
     {!terminal && <ThinkingIndicator bot={bot}
-      state={currentStatus === "waiting" ? "waiting" : parts.length ? "working" : "thinking"}
-      label={takeover ? "Waiting for you to hand back the browser" : currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "queued" ? "Getting ready…" : parts.length ? "Working…" : "Thinking…"}>
+      state={currentStatus === "waiting" ? "waiting" : currentStatus === "consulting" || parts.length ? "working" : "thinking"}
+      label={takeover ? "Waiting for you to hand back the browser" : currentStatus === "waiting" ? "Waiting for your response" : currentStatus === "consulting" ? "Waiting for other bots…" : currentStatus === "queued" ? "Getting ready…" : parts.length ? "Working…" : "Thinking…"}>
       <Button variant="ghost" size="xs" onClick={() => void stop()} disabled={stopping} aria-label="Cancel run"><Square /> Stop</Button>
     </ThinkingIndicator>}
   </article>;

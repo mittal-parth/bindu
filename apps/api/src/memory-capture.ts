@@ -25,7 +25,7 @@ export function uncaptured(state: OwnerState, botId: string) {
   const runs = state.runs.filter(run => run.botId === botId);
   const since = state.memoryCaptured?.[botId];
   const pending = runs.slice(since ? runs.findIndex(run => run.id === since) + 1 : 0)
-    .filter(run => run.status === "completed").slice(-captureTiming.maxTurns);
+    .filter(run => run.status === "completed" && !run.handoff).slice(-captureTiming.maxTurns);
   const replies = new Map<string, string>(pending.map(run => [run.id, ""]));
   for (const event of state.events) {
     if (event.type === "text" && replies.has(event.runId)) replies.set(event.runId, replies.get(event.runId) + event.text);
