@@ -28,6 +28,7 @@ export async function dictate(file: File) {
   if (!key) throw new ProviderError(503, "Dictation is unavailable.");
   const body = new FormData();
   body.set("file", file, "clip." + file.type.split(";")[0].slice(6));
+  body.set("mode", "translit");
   try {
     const response = await fetch("https://api.sarvam.ai/v2/dictate", {
       method:"POST", headers:{"api-subscription-key":key}, body, signal:AbortSignal.timeout(30_000),
