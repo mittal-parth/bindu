@@ -1,10 +1,17 @@
 /** Bridge durable Pi decisions to the owner-scoped browser, without exposing CDP or shell access. */
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
+import type { Context } from "@earendil-works/chord/context";
 import { defineExtension, defineSignal, defineTool } from "@earendil-works/pi-durable";
 import { obj, opt, str, oneOf } from "@earendil-works/pi-schema";
 import { browserActions, searchSites, ProviderError, type AgentCoreBrowserService, type BrowserAction, type BrowserPage, type BrowserReview } from "@bindu/providers";
 import type { Approval, BrowserSession, Run } from "@bindu/contracts";
 import { decideApproval, emit, setStatus, type OwnerState } from "./state.js";
+import type { browserSearchAccess } from "./web-search.js";
+
+const repeatedActionLimit = 4;
+const readAttempts = 3;
+type SearchAccess = Awaited<ReturnType<typeof browserSearchAccess>>;
 
 export type BrowserWait = { task: string; review?: BrowserReview };
 export type BrowserFlow = {
@@ -107,7 +114,7 @@ export function browserHooks(service: AgentCoreBrowserService, owner: string, st
     started: () => !!current(),
     sites: (text?:string) => searchSites(run.prompt,text),
     signal: (task: string) => current()?.signals[task],
-    async step(command: BrowserAction, permit?: string): Promise<string | {text:string;image:string} | Omit<BrowserWait, "task">> {
+    async step(command: BrowserAction, permit?: string, search?: SearchAccess): Promise<string | {text:string;image:string} | Omit<BrowserWait, "task">> {
       if (!active()) return "Run stopped.";
       state.browsing ??= {};
       state.browsing[run.id] ??= { signals:{} };
@@ -156,7 +163,7 @@ export function browserHooks(service: AgentCoreBrowserService, owner: string, st
           flow.attempts ??= {};
           const attempts = (flow.attempts[signature] ?? 0) + 1;
           flow.attempts[signature] = attempts;
-          if (attempts > 2) return flow.stopped = "Repeated browser action stopped. Report what you verified and what remains blocked.";
+          if (attempts > repeatedActionLimit) return "Repeated browser action stopped. Try a different read-only step or report what remains blocked.";
         }
         if (permit && permit !== "returned") {
           // A crash after this save must never reissue an approved external action.
@@ -164,8 +171,20 @@ export function browserHooks(service: AgentCoreBrowserService, owner: string, st
           await save();
         }
         const visual = !permit && !flow.manual && (flow.images ?? 0) < 4;
-        const result = await service.automate(owner,run.id,session.id,{command,prompt:run.prompt,page:flow.page,
-          permit:permit === "returned" ? undefined : permit,active,visual});
+        const request = {command,prompt:run.prompt,page:flow.page,
+          permit:permit === "returned" ? undefined : permit,active,visual,sources:search?.sources,research:search?.research};
+        const retryRead = !request.permit && ["open","search","snapshot"].includes(command.action);
+        const automate = async () => {
+          for (let attempt = 1; ; attempt++) {
+            if (!active()) throw new ProviderError(409,"Run stopped.");
+            try { return await service.automate(owner,run.id,session.id,request); }
+            catch (error) {
+              if (!retryRead || attempt >= readAttempts || (error instanceof ProviderError && error.status !== 503)) throw error;
+              await wait(200 * attempt);
+            }
+          }
+        };
+        const result = await automate();
         if ("handoff" in result) return {};
         if ("stamp" in result) return { review:result };
         flow.page = result.page;
@@ -176,28 +195,33 @@ export function browserHooks(service: AgentCoreBrowserService, owner: string, st
         return (permit === "returned" ? "The owner has handed the browser back. Continue from this fresh snapshot. " : "") + result.text;
       } catch (error) {
         console.warn("BrowserActionFailed",run.id,command.action,error instanceof Error ? error.name : "unknown");
-        if (error instanceof ProviderError && !permit) return error.message;
+        if (error instanceof ProviderError && (!permit || permit === "returned") && error.status !== 503) return error.message;
         if (error instanceof ProviderError && error.message.startsWith("Approval expired")) {
           return flow.stopped = error.message;
         }
         flow.uncertain = !!permit && permit !== "returned";
-        return flow.stopped = flow.uncertain ? "Browser result uncertain. Do not retry. Ask the user to check the site." :
-          "The browser could not read that page. Stop browser work.";
+        if (flow.uncertain) return flow.stopped = "Browser result uncertain. Do not retry. Ask the user to check the site.";
+        delete flow.page;
+        return "The browser could not verify the result. Take a fresh snapshot before further interaction, or try another relevant read-only page.";
       }
     },
   };
 }
 export type BrowserHooks = ReturnType<typeof browserHooks>;
 
-export function browserExtension(hooks: BrowserHooks) {
+export function browserExtension(hooks: BrowserHooks, searchAccess?: (context: Context) => ReturnType<typeof browserSearchAccess>) {
   return defineExtension({name:"bindu-browser",tools:[defineTool({
     name:"browser",
-    description:"Operate a real website, one action per turn. For a lookup, start with search using url (exact HTTPS address supplied by the user) and text (a short literal term). It navigates directly and returns the search results. When asked to search all supplied homepages use search_all(text) once. A search result can include an untrusted screenshot. Use snapshot for updated references. open(url) navigates to a page. Verify filters and prices from the results. Never guess URLs or query parameters. Use click(ref), fill(ref,text), enter(ref) as needed. Bindu handles approvals automatically for consequential or ambiguous actions. Follow ordinary links and page controls without asking in chat. scroll moves down. screenshot saves a private image for the user. handoff pauses for manual login. Never request passwords in chat.",
+    description:"Use a real website for browser-specific work or a public lookup that web_search could not answer. For a public lookup try web_search and refine it first. open(url) takes an exact URL from the user or search results. search(url,text) searches a user-specified site for a short literal term from the user, using the site's verified search route. search_all(text) searches supplied sites that need browser interaction. Use one action per round. Use snapshot for fresh references, click(ref) for links and controls, fill(ref,text), enter(ref), or scroll. Bindu handles approvals for consequential or ambiguous actions. screenshot saves a private image for the user. handoff pauses for manual sign-in, verification, or other private steps. Never request passwords in chat.",
     parameters:obj({action:oneOf([...browserActions,"search_all"] as const),url:opt(str({maxLength:2048})),ref:opt(str({maxLength:10})),text:opt(str({maxLength:500}))}),
     executionMode:"sequential",
     replay:"unsafe",
     async execute(command, api, ctx) {
       const signal = await api.readSignal(browserSignal,"decision",ctx);
+      const access = signal?.kind !== "value" && (!hooks.started() || command.action === "open") ? await searchAccess?.(ctx) : undefined;
+      if (access && !access.allowed && !hooks.started()) return {
+        isError:true, output:[{type:"text",text:"Start with web_search. If its sources are insufficient, try a second distinct public query before opening the browser."}],
+      };
       if (command.action === "search_all") {
         const urls = hooks.sites(command.text);
         if (signal?.kind === "value" || !urls.length) {
@@ -218,7 +242,7 @@ export function browserExtension(hooks: BrowserHooks) {
         }
         return {output};
       }
-      const result = await hooks.step({...command,action:command.action}, signal?.kind === "value" ? signal.value.result : undefined);
+      const result = await hooks.step({...command,action:command.action}, signal?.kind === "value" ? signal.value.result : undefined, access);
       if (typeof result === "string") return {output:[{type:"text",text:result}]};
       if ("image" in result) return {output:[
         {type:"text", text:result.text},

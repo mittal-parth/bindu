@@ -1,9 +1,33 @@
 /** Discover read-only searches from the current document without giving the model a script tool. */
 export const sensitive = /password|passcode|one.time|verification code|security code|credit card|card number|cvv|\botp\b|\bpin\b|secret|api key/i;
+const searchEngines = [
+  {name:"google",origin:"https://www.google.com",path:"/search"},
+  {name:"bing",origin:"https://www.bing.com",path:"/search"},
+  {name:"duckduckgo",origin:"https://duckduckgo.com",path:"/"},
+];
 
 export function requestedUrls(prompt: string) {
-  return (prompt.match(/https:\/\/[^\s<>"']+/gi) ?? []).map(token => URL.parse(token))
+  return (prompt.match(/https:\/\/[^\s<>"']+/gi) ?? []).map(token => URL.parse(token.replace(/[.,!?]+$/, "")))
     .filter((url): url is URL => !!url && !url.username && !url.password);
+}
+
+/** Resolve named search engines only when the user asks to use one. */
+export function requestedSearchSites(prompt: string) {
+  const sites = requestedUrls(prompt);
+  for (const {name,origin} of searchEngines) {
+    if (new RegExp("\\b(?:search (?:on |using )?" + name + "|(?:on|using) " + name + " for|go to " + name + ")\\b","i").test(prompt)) {
+      if (!sites.some(site => site.origin === origin)) sites.push(new URL(origin));
+    }
+  }
+  return sites;
+}
+
+/** Accept a standard search-engine URL only for a literal user query. */
+export function requestedSearchUrl(prompt: string, url: URL) {
+  const term = url.searchParams.get("q");
+  return !!term && !url.hash && url.searchParams.size === 1 && requestedTerm(prompt,term) &&
+    searchEngines.some(engine => url.origin === engine.origin && url.pathname === engine.path) &&
+    requestedSearchSites(prompt).some(site => site.origin === url.origin);
 }
 
 /** Never source an automatic query from page content, a URL or part of a longer word. */
@@ -17,9 +41,9 @@ export function requestedTerm(prompt: string, term: string) {
  * user or site input. Never collect form values, hidden fields or cookies. */
 export const searchMetadata = String.raw`(() => {
   const routes = [];
-  for (const input of document.querySelectorAll('form input[name]')) {
+  for (const input of document.querySelectorAll('form input[name],form textarea[name]')) {
     const form = input.form;
-    if (!form || form.method !== 'get' || !['text','search'].includes(input.type) || input.disabled) continue;
+    if (!form || form.method !== 'get' || !['text','search','textarea'].includes(input.type) || input.disabled) continue;
     if (form.querySelector('input[type=password],input[type=file],[formmethod=post]')) continue;
     if (input.type === 'search' || input.getAttribute('role') === 'searchbox' || form.role === 'search'
         || /\bsearch\b/i.test([input.placeholder, input.getAttribute('aria-label'),form.action].join(' '))) {
